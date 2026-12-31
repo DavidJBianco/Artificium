@@ -1,0 +1,16 @@
+{
+  "name": "artificium-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "node --test tests/staging.test.mjs",
+    "test:packed": "node scripts/packed.mjs",
+    "test:runtime": "node scripts/runtime.mjs",
+    "build:apps": "node scripts/build.mjs",
+    "test:apps": "node tests/integration/installed.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
+  }
+}

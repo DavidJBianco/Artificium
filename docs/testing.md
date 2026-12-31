@@ -2,7 +2,7 @@
 
 [Observed coverage](inventory.md#what-current-verification-establishes) · [Architecture](architecture.md) · [Milestones](roadmap.md)
 
-**Status — planning.** Test Lucerna and Tabula before product builds under the [accepted decisions](roadmap.md#maintainer-decisions). Use the [native qualification policy](adr/0003-installed-evidence.md) for CI, startup and signing. No jobs have run. Add reproducible build and test commands with the first executable component.
+**Status — reference pilot.** [Run the pilot](developer-guide.md#run-the-pilot) to reproduce the [workflow](../.github/workflows/pilot.yml). Current coverage includes portable archive tests and package installation, native SwiftPM builds, installed stdio, recovery and same-build replacement. Later gates below apply as features land. Use the [native qualification policy](adr/0003-installed-evidence.md) for CI, startup and signing.
 
 ## CI matrix
 
@@ -22,6 +22,10 @@ Use standard GitHub-hosted runners. The initial native jobs target Apple Silicon
 Relevant changes include packaging, Swift manifests and resolved dependencies, bundled dependencies, startup, supervision, client setup, shared state and installer tests. Run the full matrix when impact is unclear. Documentation-only PRs may skip executable checks. Qualify the same candidate installers on both Mac versions and record each result separately.
 
 Run Lucerna and Tabula normally with synthetic providers. Verify ad hoc signatures after assembly and again after installation. Production Developer ID signing and notarization belong to the consumers. Keep developer identities and real credentials out of these jobs.
+
+### First qualified reference pair
+
+[Workflow 53051884489](https://github.com/DavidJBianco/Artificium/actions/runs/53051884489) passed all ten jobs. The macOS 15.8.3 build supplied Lucerna 1.0.0 and Tabula 1.0.0 to both native runners. Both used the same local 0.1.0 candidate. The DMGs, package and run evidence were retained locally and their digests rechecked. Later builds of these fixtures can have the same version, so identify them with the run, revision and digests. This run establishes same-build replacement only.
 
 ## Native port checks
 
@@ -55,6 +59,8 @@ The harness can supply synthetic documents, a controlled clock, a workspace peer
 ### Reference installer retention
 
 After qualification, preserve the last known good pair of reference installers and the corresponding evidence record in controlled project storage across release cycles. Keep the exact bytes, checksums, source revision, app versions and framework pins. Keep these test fixtures out of public release assets. Rotate the previous baseline only after the replacement pair passes both upgrade directions. Short-lived CI artifacts alone cannot guarantee the next comparison.
+
+For this pilot, retain a local copy under the ignored `.cache/baselines/<run-id>/` after the entire workflow passes. Use `gh run download <run-id> --name reference-installers --dir .cache/baselines/<run-id>` and save the run and job results beside the files. Match each DMG to its JSON record, the package to its checksum and both records to the same tested revision. A PR merge ref can differ from the feature branch tip. A local copy needs independent backup before retiring the machine or cleaning the cache.
 
 Verify hashes before restoring a baseline. On the first run, use same-build replacement and label prior-version coverage unavailable. If a previously qualified baseline is missing, recover the original artifact or report a qualification gap. Never silently substitute a rebuild or claim an upgrade from a same-build replacement.
 

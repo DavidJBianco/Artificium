@@ -6,7 +6,7 @@ Artificium is a public, MIT-licensed framework for building independent desktop 
 
 - Check `git status --short --branch` and inspect relevant changes before editing. Preserve unrelated work. Check the working tree again before handing off.
 - Read the [product requirements and decisions](docs/PRD.md). Use the active roadmap when one exists. Distinguish accepted requirements from proposed sequencing and open decisions.
-- Use the [developer guide](docs/developer-guide.md) for application integration and handoff. Keep its examples aligned with the public packages.
+- Use the [API guide](docs/api-guide.md) for public exports and the [developer guide](docs/developer-guide.md) for integration, troubleshooting and handoff. Update signatures, examples and failure guidance alongside public changes. Check examples against the packed package.
 - Read the relevant implementation, tests and build instructions before changing behavior. During planning, keep implementation, migrations and publication out of scope.
 - Treat consumer checkouts as read-only references unless the user requests changes there. Read each repository’s own agent instructions. Use each consumer’s current `dev` revision for the inventory unless the task identifies another baseline. Record the commit inspected and distinguish local edits from committed behavior. Use `git show` or `git ls-tree` to inspect another revision without switching the consumer’s branch. Report missing evidence instead of guessing.
 - Keep Artificium buildable and testable without sibling checkouts. Use repository-relative paths in documentation and synthetic examples in tests.

@@ -1,0 +1,6 @@
+export const name = 'Lucerna'
+export const version = '1.0.0'
+export const license = 'Resources/Node-LICENSE'
+export const tool = 'list_documents'
+export const description = 'List fictional documents'
+export const read = () => 'Atlas of imaginary islands'

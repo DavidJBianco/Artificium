@@ -1,8 +1,50 @@
 # Artificium developer guide
 
+[API guide](api-guide.md) · [Run the pilot](#run-the-pilot) · [Troubleshooting](#troubleshooting) · [Handoff](#verify-and-hand-off)
+
 Use this guide when building a desktop companion or adopting one part of Artificium in an existing app. A **consumer** is an application that depends on Artificium. Its maintainer can delegate one small integration at a time to a coding agent.
 
-**Availability.** This revision contains plans only. No package has been released. Use the [roadmap](roadmap.md#delivery-gates) for sequencing and the [PRD](PRD.md) for requirements. Check the exports, tests and documentation at the actual dependency pin before writing an import. If a required interface is missing, report the gap and preserve the working local path.
+**Availability.** The [build helper](../packages/build/README.md) is a local candidate. Lucerna and Tabula demonstrate native startup and stdio. No package has been released. Server, UI and other framework interfaces in the [roadmap](roadmap.md#delivery-gates) remain plans. Check the exports at the actual dependency pin before writing an import.
+
+## Run the pilot
+
+Work from the Artificium root on Node 24 with npm. The [portable tests](../tests/staging.test.mjs) also run on Node 22. No sibling projects are needed. Provision the locked dependencies and the registry metadata needed by the temporary installation once with network access.
+
+~~~sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm cache add tar@8.2.3
+~~~
+
+Run the portable checks offline. The second command creates a local archive and checksum in `out/`, installs it into an empty project and repeats the install from its generated lock. A cache miss here means the setup needs to be repeated with the same npm cache.
+
+~~~sh
+npm test
+npm run test:packed
+~~~
+
+For the native checks use an Apple Silicon Mac, a logged-in desktop session and Xcode with SwiftPM. Provision the additional inputs once. To use an existing archive set `ARTIFICIUM_NODE_ARCHIVE` to its absolute path and skip the download. The [runtime pin](../scripts/runtime.mjs) applies to either source.
+
+~~~sh
+npm ci --prefix apps/support --ignore-scripts --no-audit --no-fund
+mkdir -p .cache
+curl --fail --proto '=https' -o .cache/node.tar.gz https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz
+~~~
+
+Build and verify offline from the same revision. Allow space for temporary copies of the bundles and images. Use a clean commit for evidence that another developer can reproduce.
+
+~~~sh
+npm run test:runtime
+npm run build:apps
+npm run test:apps
+~~~
+
+To build one installer use `npm run build:apps -- lucerna` or `npm run build:apps -- tabula`. The [builder](../scripts/build.mjs) puts the reference-only AppKit shell beside each app's entry point in a fresh SwiftPM project. It stages Node using the packed helper and installs the separate server lock offline. It signs each app ad hoc and writes the DMG and build record to `out/`. Build both together before running the [installed test](../tests/integration/installed.mjs). A changed package checksum or Git revision requires a rebuild.
+
+The installed test opens temporary windows and menu items. It mounts each image read-only, copies the bundle, ejects the image and launches the installed executable under a disposable home. The test drives actual controls over inherited pipes with `--drive-ui`. It writes only synthetic registrations and never requires a user account with an external service. The executable and relay arguments remain separate even when paths include spaces.
+
+When trying a reference app manually, open its status menu and choose **Copy MCP registration**. The JSON contains one entry keyed by application name. Review the installed paths before adding the entry to a local client's server map. Launch the app first and allow the simulated account in Lucerna. To undo the trial remove just that entry, quit the app and remove the bundle. Its private profile under `~/.artificium-lucerna` or `~/.artificium-tabula` remains separate. The automated checks use disposable homes and leave the clipboard alone.
+
+Use the [CI workflow](../.github/workflows/pilot.yml) to compare host results. The macOS 15 job supplies one pair of installers for both native test hosts. Portable success alone establishes no installer support.
 
 ## Start a task
 
@@ -38,6 +80,26 @@ The first reference apps illustrate two startup paths. Lucerna waits for synthet
 4. On disconnect, release only that client's resources. If a write loses its reply after dispatch, report the outcome as unknown and inspect state before deciding how to recover. Never replay it automatically.
 
 For later HTTP integration, follow the [protocol policy](adr/0007-protocol-compatibility.md). Stdio can serve both protocol generations where practical. Optional HTTP initially uses authenticated loopback sessions on MCP 2025-11-25. Each stdio connection or HTTP session occupies one slot. Two requests in a session share its slot. A session ID never replaces authentication.
+
+## Troubleshooting
+
+Start at the first failing command in [Run the pilot](#run-the-pilot). For a packaging defect reproduce the smallest failing [API call](api-guide.md#run-a-complete-example) before rebuilding a disk image. Error messages below are diagnostic clues. Avoid branching on their exact wording.
+
+| Symptom | What to check and how to recover |
+| --- | --- |
+| Cannot find `artificium-build` or a package subpath is unavailable | In the workspace run the root locked install. In a separate project install the packed archive locally. Use the named import from `artificium-build`. Check `npm ls artificium-build` in the failing project. |
+| `ENOTCACHED` during `test:packed` or `build:apps` | Check `npm config get cache` in the setup and test shells. A root install can cache the tarball while leaving package metadata absent. Repeat `npm cache add tar@8.2.3` during provisioning. For a missing server package also repeat the locked install under `apps/support`. Keep test execution offline. |
+| `EPERM` or `EACCES` from npm | Identify the denied path. If the cache is unwritable, use a private writable cache for both provisioning and testing. For example, in a POSIX shell at the repository root run `export npm_config_cache="$PWD/.cache/npm"` before provisioning. Avoid elevating npm or changing ownership of unrelated files. |
+| `Node staging requires an Apple Silicon Mac` or `Unsupported Node target` | Run `node -p "[process.platform, process.arch]"`. Native staging requires `darwin` and `arm64` in the running Node process and in the options. On other hosts use the portable tests. On Apple Silicon check for a translated x64 Node installation. |
+| `Invalid staging path` or a missing archive | Pass absolute input and scratch paths. Check the archive override and make sure the parent already exists. Pass relative, separate destinations under the new stage. See [path rules](api-guide.md#stageoptions). |
+| `Archive digest mismatch`, missing member or unexpected archive path | Recheck the version, platform, CPU and archive format. On macOS compare `shasum -a 256 .cache/node.tar.gz` with the [reviewed pin](../scripts/runtime.mjs), using the override path if set. Reacquire a corrupt input separately. Never replace the trusted digest with a value from a rejected download. |
+| Signature failure, probe timeout or `Unexpected Node build` | Run `npm run test:runtime` to isolate staging. Verify the host architecture and execution permissions on the scratch volume. Discard the failed candidate. Keep signature verification enabled and preserve the previous installation. |
+| Installer record, checksum, resource or signature mismatch | Compare the Git revision and the package checksum with both `.dmg.json` records. Rebuild both apps together after any package or revision change. For retained installers restore the exact recorded inputs and revision. Editing a signed bundle invalidates its evidence. |
+| A menu or window assertion fails, or a duplicate exits with status 2 | Confirm a logged-in Mac desktop session and a fresh private home. Status 2 can mean the profile is unsafe or already locked. Quit only a copy you own. Preserve another user's process and profile. A headless check cannot establish window behavior. |
+| `Cannot reach the desktop server` or no tools appear | Start the installed app, allow simulated consent in Lucerna and wait for **ready**. Copy the current registration again if the app moved. Keep the bundled Node command and relay argument separate. A stopped app intentionally refuses connections. Inspect redacted stderr and keep stdout reserved for MCP. |
+| Disk image remains attached | Close any open files in the disposable mount and eject that image. Confirm detachment before removing the preserved scratch directory. The Applications link on the image points to the system Applications folder. Never install through it during a test. |
+
+When reporting a failure, include the failing phase, host OS and CPU, build Node version, package pin, tested revision, error class and whether cleanup completed. Redact personal paths. Exclude environment dumps, account data, client files and raw MCP payloads.
 
 ## Verify and hand off
 

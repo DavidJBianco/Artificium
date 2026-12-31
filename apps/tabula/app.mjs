@@ -1,0 +1,6 @@
+export const name = 'Tabula'
+export const version = '1.0.0'
+export const license = 'Resources/Node-LICENSE.txt'
+export const tool = 'list_notes'
+export const description = 'List fictional notes'
+export const read = () => 'Sketch a new map'
