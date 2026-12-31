@@ -1,0 +1,187 @@
+# Verification and release plan
+
+[Observed coverage](inventory.md#what-current-verification-establishes) · [Architecture](architecture.md) · [Milestones](roadmap.md)
+
+**Status — planning.** Test Lucerna and Tabula before product builds under the [accepted decisions](roadmap.md#maintainer-decisions). Use the [native qualification policy](adr/0003-installed-evidence.md) for CI, startup and signing. No jobs have run. Add reproducible build and test commands with the first executable component.
+
+## CI matrix
+
+Use standard GitHub-hosted runners. The initial native jobs target Apple Silicon on macOS 15 and 26. Confirm the actual OS and CPU in each job. Check that the hosted desktop session supports the required menu and window assertions before relying on it. If a runner cannot exercise a required assertion, report that gap and keep the qualification incomplete.
+
+**Bring up CI incrementally.** Start portable checks with the first executable component. As soon as each minimal shell builds, enable its native build and integration jobs. Prove menu and window assertions on both hosted Mac versions before expanding the shells. Add installation checks with each installer and coexistence when both exist. Report unavailable checks explicitly. The full matrix below must pass before accepting the pilot and for every release candidate.
+
+| Check | Code PR | Release candidate |
+| --- | --- | --- |
+| Portable tests on macOS, Windows and Linux | Every PR | Required |
+| Lucerna and Tabula integration tests | Every PR | Required |
+| Native SwiftPM builds of both apps on macOS 15 and 26 | Every PR | Required |
+| Install, eject, launch, MCP and shutdown on both Mac versions | Relevant changes | Required |
+| Replacement and upgrade from the previous version when available | Relevant changes | Required |
+| Coexistence, independent upgrade and removal | Relevant changes | Required |
+
+Relevant changes include packaging, Swift manifests and resolved dependencies, bundled dependencies, startup, supervision, client setup, shared state and installer tests. Run the full matrix when impact is unclear. Documentation-only PRs may skip executable checks. Qualify the same candidate installers on both Mac versions and record each result separately.
+
+Run Lucerna and Tabula normally with synthetic providers. Verify ad hoc signatures after assembly and again after installation. Production Developer ID signing and notarization belong to the consumers. Keep developer identities and real credentials out of these jobs.
+
+## Native port checks
+
+[Decision 7](adr/0006-platform-order.md) sets the desktop order. Start portable CI on all three hosts with the first executable component. Exercise paths with spaces and Unicode, argument boundaries, unsupported targets, cancellation and cleanup. Keep Apple tooling outside these jobs.
+
+When each port begins, confirm or revise its [provisional target](PRD.md#platform-scope) before selecting native runners. Apply the following checks to the confirmed target. Record the OS, CPU, desktop environment, installer and runner capabilities. Report any unavailable GUI checks explicitly.
+
+| Native milestone | Additional evidence |
+| --- | --- |
+| Windows after macOS | Verify registration paths, per-user endpoint access, child cleanup after owner exit, credential refusal with a substitute provider, locked-file replacement, upgrade and repair if offered. |
+| Linux after Windows | Verify the selected desktop session, tray or alternative activation path, private runtime directory, configuration overrides, unavailable secret provider, native library dependencies and package removal. |
+
+Exercise [installed startup and MCP](#installed-application-gate), replacement, coexistence and removal in both reference apps first. For each separately authorized consumer trial, record the results for [product-specific dependencies](inventory.md#porting-risks) and compare supported workflows with macOS. Distinguish visual differences from missing functionality. Present any unresolved gaps for review. Keep personal credentials, production signing identities and live services out of CI.
+
+## Reference application checks
+
+Reserve product builds for separately scoped adoption and material compatibility checks. The framework jobs use only the reference apps.
+
+1. Build each [reference app](architecture.md#reference-applications) in a clean directory against the packaged candidate. Supply only its declared inputs. Fail if an import relies on a workspace link, private framework source, the other example or either consumer checkout.
+2. Stage Node and its license in each layout. Package and install each application independently. Apply the [installed application gate](#installed-application-gate) to each supported feature. For the first pilot require a native launch, an owned server, a revision-appropriate stdio opening, discovery, a successful tool call and shutdown. Add HTTP and other scenarios as those features land.
+3. Exercise each app’s installed Node relay from an unrelated directory with no system Node on the search path. Verify the exact registration, stdout framing, timeout, disconnect in both directions and refusal when the server is stopped. Confirm the relay never starts a replacement server.
+4. Run [coexistence and removal](#coexistence-and-removal) in both directions. Record app builds and framework pins separately. Verify a same-build replacement until a previous version is available. Do not claim prior-version coverage for that run.
+
+| Application | First installed run | Additional scenarios as the framework grows |
+| --- | --- | --- |
+| Lucerna | Wait at the simulated credential prompt. Continue with a synthetic credential and call `list_documents` over the installed command. | Deny and retry consent. Confirm two clients retain different reading positions and viewer handles. Expire one context, retire the last idle worker and reopen it without losing MCP. Verify stateful HTTP and copy-only registration. |
+| Tabula | Auto-start with no peer and call `list_notes` on local synthetic notes. | Pair a simulated workspace, attach two clients and disconnect one. Change capabilities and reject stale calls. Drop a reply after a write and count exactly one mutation. Verify partial outcomes, guide parity, stateful HTTP sessions sharing one backend and isolated registration edits. |
+
+The harness can supply synthetic documents, a controlled clock, a workspace peer and failure injection. It observes the application through public entry points. A simulator cannot establish real sign-in, Chromium packaging, native addon loading or a compatible Foundry module. Keep those checks in the respective consumer suites.
+
+### Reference installer retention
+
+After qualification, preserve the last known good pair of reference installers and the corresponding evidence record in controlled project storage across release cycles. Keep the exact bytes, checksums, source revision, app versions and framework pins. Keep these test fixtures out of public release assets. Rotate the previous baseline only after the replacement pair passes both upgrade directions. Short-lived CI artifacts alone cannot guarantee the next comparison.
+
+Verify hashes before restoring a baseline. On the first run, use same-build replacement and label prior-version coverage unavailable. If a previously qualified baseline is missing, recover the original artifact or report a qualification gap. Never silently substitute a rebuild or claim an upgrade from a same-build replacement.
+
+## Swift package checks
+
+Start with independent SwiftPM builds of the reference shells on macOS 15 and 26. Once the shared package exists, add the following checks to those native jobs. Keep the portable jobs free of Swift and Apple tooling.
+
+1. **Resolve the candidate.** Use a disposable local Git repository containing the exact candidate tree. Simulate the intended SemVer tag there only. Resolve it from clean application fixtures with separate caches and no path overrides. Verify the root manifest, selected products, version and revision. Record the fixture resolution and repeat the build from that lock. Fail on unexpected changes to the application’s `Package.resolved`. Exercise a missing product and an incompatible version.
+2. **Verify isolation.** Build and test `ArtificiumDesktop` without SwiftUI or `ArtificiumUI`. Run Lucerna and Tabula with their own views. Test start, stop, child exit and stale events. When the optional product exists, add a separate integration check that adopts a control, verifies keyboard use and accessibility, then replaces it with a local view.
+3. **Rehearse adoption.** Build both apps in release configuration and exercise the installed application gate. When a prior Swift version is available, upgrade one pin while the other app remains running, then restore the prior requirement and resolution file. Verify startup, MCP and shutdown again.
+4. **Verify each consumer separately.** After authorization, compare the [direct compiler configurations](inventory.md#native-build-and-distribution) with the SwiftPM trial. Exercise the same development, menu, companion and installed checks where applicable. Preserve product flags and test substitutes. Record removed code, new configuration, build time and rollback evidence.
+
+## Evidence levels
+
+| Level | Where and when | Evidence |
+| --- | --- | --- |
+| Portable source and package | Artificium code PRs, `dev` and candidates across macOS, Windows and Linux | Locked build without Apple tooling or siblings, deterministic fixtures, public imports from a packed copy, real local protocol exchanges once server helpers exist. Record host and Node version. |
+| Platform simulation | Portable jobs | Path selection, invalid overrides, fake clocks, process events, credential outcomes and injected failures. Record the behavior simulated. |
+| Native build | Both target Mac versions on code PRs and candidates | Real compiler, runtime probe, native dependencies, signatures, resources, notices and package structure. |
+| Installed application | Native GUI-capable job for each supported installer, on relevant changes and every release candidate | Actual install, launch after media removal, owned server, MCP, shutdown, replacement, persistence and removal. Consumer jobs exercise their own apps. |
+| Coexistence | Controlled native integration job with reviewed packaged inputs | Different versions, simultaneous operation, update and removal without interference. No sibling checkout required. |
+| Manual qualification | Separately authorized, trusted local machines | Clean-machine prompts and authentic integrations where needed. Report privately and separately from automated coverage. |
+
+A portable pass on a Windows runner supports a statement about that tested package. It cannot establish that a Windows companion installs. Treat unavailable runners, capabilities or artifacts as unverified. Required missing evidence blocks the corresponding claim.
+
+## Isolation rules
+
+1. Provision locked tools, dependencies and digest-pinned artifacts separately from test execution. Audit or acquisition may require network access. Run ordinary tests with external traffic denied, local transports allowed and unexpected outbound attempts treated as failures.
+2. Use a fresh temporary home, settings root, preferences suite, profile, workspace, temp directory and private IPC location. Exercise spaces and Unicode. Redirect OS-specific settings paths and client overrides. Use an isolated OS account or disposable VM where path redirection alone is insufficient. Verify resolved locations are inside the sandbox before writing.
+3. Launch test subjects with an explicit environment. Exclude ambient tokens, session paths, provider credentials, live-mode flags, inherited Node hooks and personal configuration. Do not pass CI control credentials to applications. Never read a real credential store. Use an in-memory substitute and ephemeral synthetic bearer values or pairing material. Fail on unexpected credential or login requests.
+4. Use loopback and ephemeral ports where supported. Reserve fixed production ports on isolated runners when required. Fail clearly on collisions. Never discover, stop or reconfigure another running copy. Prefer events or bounded status polling to sleeps. Use controlled clocks for expiry.
+5. Log phase, result, error class and non-sensitive timing. Check failure output for synthetic secret markers. Avoid dumping request payloads, parser text, personal paths, environment or secrets. Clean up owned processes, mounts, sockets and temporary files even on failure. Surface cleanup failures. Avoid deleting a directory that is still mounted.
+
+## Runtime staging
+
+[ADR 0001](adr/0001-runtime-staging.md) has two verification layers.
+
+| Fixture or fault | Required outcome |
+| --- | --- |
+| Valid synthetic archive and two destination layouts | Include unrelated `bin/npm`, `bin/npx` and `bin/corepack` symlinks. Extract only the regular `bin/node` and `LICENSE` files. Assert that no other member or link target is materialized. Exercise `Node-LICENSE` and `Node-LICENSE.txt`. Explicit destination and working directory differ. No production download. |
+| Wrong digest, corrupt cache, truncated archive with matching test pin, unexpected root | Reject before executing anything. Never silently retry an explicit offline input. Distinguish missing cache from access denial in product acquisition tests. |
+| Missing, duplicate or aliased selection, selected link or linked ancestor, traversal or absolute path affecting selection, oversize input or destination escape | Fail without writing outside fresh staging. No partial candidate or modification of the previous bundle. |
+| Failed copy, read-only destination, verifier exception, invalid signature, bad version/CPU/OS, hung probe | Stop, report the failed stage, release temporary resources. Assert the execution probe never runs after a failed signature check. |
+| Concurrent builds and second run | Separate working directories, no stale reuse, repeat digest checks. Test cache promotion in the owning consumer. |
+| Native arm64 Mac with a pre-provisioned official archive | Verify pinned input, strict staged signature, executable version, architecture and platform, license, app signature after assembly and functioning installed runtime. A mocked verifier cannot pass this job. |
+
+Develop on Node 24. Install and exercise the packed build helper on Node 22 and 24 in clean synthetic projects outside the workspace because the consumer jobs differ. Keep host Node separate from the shipped Node pin. Inspect the actual package file list, exports, lock changes and transitive dependencies. Confirm the build-only tool is absent from both production payloads.
+
+## Protocol and discovery
+
+Use only official TypeScript MCP SDK v2 clients and servers in Artificium. Exercise [Decision 8](adr/0007-protocol-compatibility.md) explicitly. Record the requested and observed revision per entry point. A fallback cannot establish coverage of the requested revision.
+
+| Transport and revision | Evidence |
+| --- | --- |
+| Stdio, 2025-11-25 | Verify the initialization handshake, discovery, call and disconnect through the installed relay. |
+| Stdio, 2026-07-28 | Where supported, use a client pinned to the modern revision. Verify discovery and per-request metadata without requiring initialization. Confirm the connection consumes one slot. Record any unsupported combinations. |
+| Stateful HTTP, 2025-11-25 | Once HTTP is in scope, initialize and reuse a session across calls. Verify the combined stdio and HTTP limit and once-only cleanup. |
+| HTTP, 2026-07-28 | A modern-only request cannot establish a session or dispatch a tool. Verify no stateless fallback, capacity leak or mutation. Test a compatible client separately. |
+
+Add viewer and HTTP scenarios when those features land. Verify clean, locked installs and type checks with MCP Apps v2 in Lucerna and without the viewer dependency in Tabula. Exercise the packed helpers when available. Check declared peer compatibility without overrides.
+
+Exercise public entry points in both Lucerna and Tabula using a real stdio subprocess and authenticated stateful Streamable HTTP over loopback. For each changed path run positive, rejection and cleanup cases on all relevant transports.
+
+| Scenario | Assertions |
+| --- | --- |
+| Connect, list, call, read and close | Record the negotiated protocol revision independently from package versions. Verify instructions, schemas, annotations, URIs, MIME types, result shapes and errors. Stdio has no diagnostics or control handshake leakage. Disconnect ends the client cleanly. |
+| Invalid input or missing permission | Reject malformed and incompatible fields before backend access. Deny stale or unauthorized dispatch even when the tool was listed. Distinguish protocol errors from tool `isError` and application result status. |
+| Guide selection | Compare short descriptions and loading criteria with the packaged catalog. Fetch the same bytes via advertised routes. Trace an ordinary request with zero guide reads. Reject duplicates, aliases colliding with core tools, broken links, missing or substituted assets and malformed metadata. |
+| Context switch | List with two different scopes, change one, check refreshed discovery and cached requests, then reconnect. Compare clients with equivalent permissions. Preserve readable offline guides. Validate resource access as well as tools. |
+| Extensions | Test basic and viewer-capable clients. Confirm private viewer data stays out of model-facing text and another client's handles. Verify packaged viewer URIs and synthetic PDF reconstruction in Mysterium. |
+| HTTP perimeter | Off by default. Reject nonlocal Host, disallowed Origin, absent/wrong/rotated token, invalid path or target, unsupported method, malformed and oversized fixed or chunked inputs. Verify loopback binding and authentication on every exchange. No backend dispatch on rejection. |
+| Session semantics | Initialize two sessions with distinct IDs. Reuse each across calls, including streams and large payloads. Reject missing IDs after initialization, unknown IDs, wrong targets and expired, deleted or pre-restart IDs. Confirm a session ID alone cannot authorize any request. |
+
+Use Tabula's standalone server to establish the guide contract without a desktop session. Exercise Lucerna's viewer with and without extension support. Cancel a request on each transport and verify the expected response, cleanup and continued use by another client.
+
+**Consumer checks after separate authorization.** Compare each product's own pre- and post-change manifests, negotiated protocol and public responses. In Mysterium alone, capture the v1 baseline before upgrading the SDK and viewer together. Repeat standalone host checks over stdio only. Test the installed desktop over stdio and stateful HTTP. Exercise basic and viewer-capable clients, including rendering and private metadata isolation. Require parity before introducing shared MCP helpers.
+
+In Concordium, record both protocol generations on the current stateless handler before the separate session migration. Document the change for modern-only HTTP clients. Verify the new 2025-11-25 session path and test modern HTTP rejection. Verify initialization and reuse on both the default and named routes through the compiled v2 adapter. Discover and execute under the same scope. Reject a session moved between routes and deny stale access after a world switch. Verify alias refresh, the 23 MiB request boundary, simulated browser pairing and interrupted writes. Confirm two MCP sessions can use one paired tab and closing one leaves the other usable. Check that disabling HTTP MCP leaves the GM bridge available.
+
+Scripted guide retrieval proves availability. A real assistant's choice to load a guide is a separate evaluation.
+
+## Concurrency and lifecycle
+
+- With a limit of one, admit an HTTP session. Overlap two requests within it, close a stream and reuse the session. Assert one client throughout. Refuse both a new HTTP initialization and a stdio connection. Delete the session, admit stdio, verify the reverse exclusion, then close stdio and retry HTTP. Repeat with idle expiry using a controlled clock.
+- Race clients to a limit of one, then a larger limit, including mixed transports. Verify two sessions from one application occupy two slots. Verify one close notification when deletion, expiry and shutdown race. Pause initialization, close a client during setup and fail a factory. Assert no over-admission or leaked reservation. Check once-only hooks on duplicate close events and capacity reuse after disconnect, expiry and crashes.
+- Use two synthetic backend models. In one, serialize work per client while different clients overlap. Retire idle resources and reopen on demand. In the other, share one resource across clients. Close one during work and confirm another can still use it. Assert connection, resource and operation counts independently at each step.
+- Simulate failure before dispatch, response loss after a recorded write, an interrupted batch and a late reply after reconnect. Verify the dispatch counter never increments twice, confirmed steps remain visible and uncertainty survives cancellation. Reject stale scope on both transports.
+- Exercise first launch, consent refusal, locked credentials, retry, quiet relaunch, menu-only launch, duplicate open, stop while UI remains, explicit restart and quit. Inject bad runtime paths, occupied ports, stale socket, wrong owner, handshake timeout, partial bind, child crash, pipe EOF, parent death and hung cleanup. Require bounded termination and no adopted foreign process. A delayed event from an older child must not mark a replacement ready.
+
+## Client configuration
+
+Use synthetic TOML and JSON documents containing both products' entries and a third unrelated server. Round-trip generated commands with empty arguments, quotes, backslashes, spaces and Unicode. Test drive and UNC paths, absolute overrides, invalid relative overrides and case behavior. Check real host semantics separately.
+
+For any writer, exercise missing, matching and differing entries, idempotent configure, explicit replacement and removal. Preserve unrelated settings, TOML comments, exact numeric literals and byte-order marks. Refuse invalid encoding, duplicate keys, wrong shapes, unsafe links or ownership, read-only files and changed snapshots. Interrupt backup, temp write, sync, rename and verification. Assert the original or concurrent editor's version survives pre-commit failure. After an uncertain commit, verify file usability and report recovery without overwriting intervening edits. Check backup privacy and cleanup.
+
+## Installed application gate
+
+Use a clean native runner distinct from the packaging job where possible. Supply reviewed artifacts, expected hashes and an external test harness. The harness may have its own dependencies. The installed process must run without the checkout, development servers, system Node, npm or build tools.
+
+1. **Check inputs.** Match commit, version, target and checksums to the retained candidate. Verify format, metadata, expected filenames, nested executables, signatures, resources, license and third-party attribution. Reject private files, session material, build paths, unexpected dependencies and unreviewed extras. On Mac verify the DMG, mount read-only, check app, volume icon and Applications link. Never write through that link.
+2. **Install and remove the source.** Copy to a disposable Applications directory on Mac preserving symlinks, eject and verify the installed signature. For other platforms run the selected installer in an isolated target and make the installer and build tree unavailable. Resolve launch paths from installed metadata. Use a working directory outside the product.
+3. **Observe first launch.** Start the shipped executable, verify expected window or tray state and ensure a duplicate instance cannot satisfy the check. Preserve consent gates. Check an unconfigured profile before configuring fixtures. No real credential lookup, browser sign-in or live connection.
+4. **Prove readiness.** For consumers that require a verification mode, first test that a non-disposable profile or access to real credentials causes refusal under [ADR 0003](adr/0003-installed-evidence.md). Use synthetic negative fixtures only. Require a positive ready event or status matching this launch and its owned child within a deadline. Verify the bundled executable paths. Connect through the installed registration, use the appropriate protocol opening, list, perform a safe synthetic call or expected signed-out rejection, and disconnect. Where HTTP MCP is supported, confirm it is unavailable by default, then enable it with disposable credentials and test authorized and rejected calls. Once the stateful transport is in scope, initialize an installed session, reuse it across calls, terminate it and verify that further use fails. Never count a separately spawned server as evidence of shell ownership.
+5. **Exercise shutdown and recovery.** Stop from the shell, confirm listeners close and the UI remains available. Reopen without restarting a deliberately stopped server. Restart, reconnect, quit, confirm owned descendants exit and probe that endpoints are released. Repeat an abnormal exit and subsequent launch.
+6. **Replace.** Test same-build replacement with a stale-file marker outside signed execution checks. Separately install a verified prior release when available, seed synthetic external settings and registrations, stop it and replace the whole app with the candidate. Remove installation media again. Repeat launch and MCP, verify new version, preserved settings and absence of obsolete files. Record exactly which version pair ran. A first release without a predecessor gets replacement evidence only.
+7. **Remove and inspect.** Exercise the documented uninstall route. Verify retained user data follows product policy and no running helpers remain. Run the coexistence scenario below. Report all skipped steps.
+
+| Product-specific proof | Keep in the consumer |
+| --- | --- |
+| Mysterium | Verify onboarding stops before Keychain and exercise substitute secrets in a clean profile. Check quiet and locked states, relay, two clients, signed-out tool error, optional HTTP, offline Chromium, viewer assets, browser cancellation and bundle integrity after launch. Preserve Finder layout checks. |
+| Concordium | Check installed registration pin, owner PID, both client files, fake workspace and upgrade marker, retained simulated pairing, bundled CLI, native addon and document reader. Use the matching module ZIP and manifest with a simulated tab. Verify product/build/module versions, guides and aliases after replacement. |
+
+### Coexistence and removal
+
+Start with Lucerna and Tabula, using different framework pins as soon as two versions exist. Repeat separately with approved packaged products in a consumer integration environment. Start both in one disposable user account with separate profiles and the same synthetic AI client files. Connect to each simultaneously. Assert distinct endpoints, keys, child ownership and scope. Reject cross-app credentials where applicable. Stop, upgrade, restart and remove A while B continues answering requests. Verify B's configuration, credentials and registrations remain usable and unchanged. Reverse roles. Preserve unrelated entries, including manually edited entries on removal.
+
+## Release automation
+
+[Decision 2C](architecture.md#package-distribution) selects GitHub Release assets for JavaScript and TypeScript. [Decision 6](adr/0005-swiftpm.md) uses the same release tag for Swift source. The automation below is proposed for Artificium's own dependencies. Consumer release procedures remain independent.
+
+1. **Check source.** Read-only PR jobs use reviewed action pins, locked installs and fresh runners. Check privacy, dependency changes, license coverage, compilation, tests and generated diffs where applicable. Require a reviewed `dev` to `main` release PR with version, compatibility, upgrade and rollback notes. Keep publication privileges away from PR code.
+2. **Prepare once.** Check every framework package in the release against the same SemVer version. Bind version, lock digest, candidate commit and tree, toolchain, workflow attempt, artifact ID, file inventory and hashes. Inspect nested contents. Use short-lived, access-appropriate candidate artifacts. Preserve only the [qualified reference baseline](#reference-installer-retention) for future installer comparisons. Reject unexpected files or absent notices.
+3. **Qualify the retained bytes.** Install the packed archives in clean fixtures with install scripts disabled. Verify public imports and dependency resolution without sibling checkouts or workspace links. Before accepting a dependency between packages, install the entire packed graph in isolation and fail on unresolved sibling names or local paths. Build Lucerna and Tabula against those archives and, once available, run the [Swift package checks](#swift-package-checks) on the same source tree. Run the applicable native verification for runtime or desktop work. Where an installer is being qualified, run the gate above on the same bytes. Document tested targets, failures and skips. No consumer service credentials or signing identities in ordinary CI.
+4. **Approve and promote.** Require maintainer review of results and exact artifact digest. Verify the merged release tree matches the approved source tree and record both commit IDs. A change of candidate head, changed tree, expired artifact or changed bytes requires fresh qualification. Never use a rebuild as a substitute. Treat public tagging as Swift publication once the package exists. Require explicit approval before pushing that tag. GitHub Release publication and consumer upgrades require separate authorization.
+5. **Publish only when separately authorized.** Restrict write access to that operation. Check repository, ref, version, destination and existing tags or files. Verify the public tag resolves to the approved release commit. Once the Swift package exists, resolve that tag in a fresh application and check the selected version, commit and products against the qualified source tree before proceeding. Attach the verified `.tgz` files and checksums to the release draft without rebuilding. Confirm the complete asset list and immutability settings before publication. Halt on conflicting content. Resume only missing draft uploads. Verify anonymous downloads against approved hashes and test the versioned asset URLs with a fresh lockfile and `npm ci --ignore-scripts` in a disposable project. Never move tags or overwrite published packages. Omit npm registry publication.
+6. **Recover.** Freeze further promotion on mismatch. Leave consumers on their last working pins or revert the affected adoption and lock. Document recovery and issue a corrected newer version through the same gates. Test the automation with fake artifact stores, changed heads, wrong hashes, expired approvals, interrupted publication, a visible Swift tag with missing release assets and conflicting versions.
+
+**Local release checks stay separate.** Mysterium's signed-in read-only candidate suite and clean-Mac Keychain and login checks require explicit scope. Concordium's licensed Foundry, GM/player, Setup URL and native update checks do too. Keep real client behavior, downloads with quarantine, first-open trust prompts and credential persistence distinct from CI simulations. Never infer permission for live work or product publication from a framework change.
+
+**Evidence record.** For each run record repository, commit/tree, artifact digest, target OS and CPU, toolchain, prior version if used, test entry point, readiness observation, MCP routes, shutdown and cleanup result, skips, unresolved risk and approval state. Retain only sanitized evidence. A release summary must distinguish source checks, simulations, native builds, installed runs and separately authorized live checks.
