@@ -1,0 +1,8 @@
+{
+  "name": "artificium-reference-runtime",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0"
+  }
+}

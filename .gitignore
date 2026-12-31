@@ -1,0 +1,8 @@
+node_modules/
+.build/
+.swiftpm/
+.DS_Store
+/out/
+/.cache/
+*.tgz
+*.dmg

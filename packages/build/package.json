@@ -1,0 +1,13 @@
+{
+  "name": "artificium-build",
+  "version": "0.1.0",
+  "description": "Stage a pinned Node runtime for an independent desktop application",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "exports": "./index.mjs",
+  "files": ["index.mjs", "archive.mjs", "LICENSE"],
+  "dependencies": {
+    "tar": "8.2.3"
+  }
+}

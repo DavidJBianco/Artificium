@@ -1,0 +1,97 @@
+name: Reference pilot
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm cache add tar@8.2.3
+      - run: npm test
+      - run: npm run test:packed
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [15, 26]
+    runs-on: macos-${{ matrix.mac }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify native host
+        run: |
+          sw_vers
+          swift --version
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = ${{ matrix.mac }}
+      - name: Provision locked inputs
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix apps/support --ignore-scripts --no-audit --no-fund
+          npm cache add tar@8.2.3
+          mkdir -p .cache
+          curl --fail --retry 3 --proto '=https' -o .cache/node.tar.gz https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz
+      - run: npm run test:runtime
+      - run: npm run build:apps
+      - if: matrix.mac == 15
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: reference-installers
+          path: out/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  installed:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [15, 26]
+    runs-on: macos-${{ matrix.mac }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: reference-installers
+          path: out
+      - run: |
+          sw_vers
+          test "$(sw_vers -productVersion | cut -d. -f1)" = ${{ matrix.mac }}
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:apps

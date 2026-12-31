@@ -2,7 +2,45 @@
 
 Use this guide when building a desktop companion or adopting one part of Artificium in an existing app. A **consumer** is an application that depends on Artificium. Its maintainer can delegate one small integration at a time to a coding agent.
 
-**Availability.** This revision contains plans only. No package has been released. Use the [roadmap](roadmap.md#delivery-gates) for sequencing and the [PRD](PRD.md) for requirements. Check the exports, tests and documentation at the actual dependency pin before writing an import. If a required interface is missing, report the gap and preserve the working local path.
+**Availability.** The [build helper](../packages/build/README.md) is a local candidate. Lucerna and Tabula demonstrate native startup and stdio. No package has been released. Server, UI and other framework interfaces in the [roadmap](roadmap.md#delivery-gates) remain plans. Check the exports at the actual dependency pin before writing an import.
+
+## Run the pilot
+
+Work from the Artificium root on Node 24 with npm. The [portable tests](../tests/staging.test.mjs) also run on Node 22. No sibling projects are needed. Provision the locked dependencies and the registry metadata needed by the temporary installation once with network access.
+
+~~~sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm cache add tar@8.2.3
+~~~
+
+Run the portable checks offline. The second command creates a local archive and checksum in `out/`, installs it into an empty project and repeats the install from its generated lock. A cache miss here means the setup needs to be repeated with the same npm cache.
+
+~~~sh
+npm test
+npm run test:packed
+~~~
+
+For the native checks use an Apple Silicon Mac, a logged-in desktop session and Xcode with SwiftPM. Provision the additional inputs once. To use an existing archive set `ARTIFICIUM_NODE_ARCHIVE` to its absolute path and skip the download. The [runtime pin](../scripts/runtime.mjs) applies to either source.
+
+~~~sh
+npm ci --prefix apps/support --ignore-scripts --no-audit --no-fund
+mkdir -p .cache
+curl --fail --proto '=https' -o .cache/node.tar.gz https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz
+~~~
+
+Build and verify offline from the same revision. Allow space for temporary copies of the bundles and images. Use a clean commit for evidence that another developer can reproduce.
+
+~~~sh
+npm run test:runtime
+npm run build:apps
+npm run test:apps
+~~~
+
+To build one installer use `npm run build:apps -- lucerna` or `npm run build:apps -- tabula`. The [builder](../scripts/build.mjs) puts the reference-only AppKit shell beside each app's entry point in a fresh SwiftPM project. It stages Node using the packed helper and installs the separate server lock offline. It signs each app ad hoc and writes the DMG and build record to `out/`. Build both together before running the [installed test](../tests/integration/installed.mjs). A changed package checksum or Git revision requires a rebuild.
+
+The installed test opens temporary windows and menu items. It mounts each image read-only, copies the bundle, ejects the image and launches the installed executable under a disposable home. The test drives actual controls over inherited pipes with `--drive-ui`. It writes only synthetic registrations and never requires a user account with an external service. The executable and relay arguments remain separate even when paths include spaces.
+
+Use the [CI workflow](../.github/workflows/pilot.yml) to compare host results. The macOS 15 job supplies one pair of installers for both native test hosts. Portable success alone establishes no installer support.
 
 ## Start a task
 
