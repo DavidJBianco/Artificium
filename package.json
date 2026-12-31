@@ -2,15 +2,23 @@
   "name": "artificium-workspace",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "test": "node --test tests/staging.test.mjs",
-    "test:packed": "node scripts/packed.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:packed": "npm run build && node scripts/packed.mjs",
     "test:runtime": "node scripts/runtime.mjs",
-    "build:apps": "node scripts/build.mjs",
-    "test:apps": "node tests/integration/installed.mjs"
+    "build:apps": "npm run build && node scripts/build.mjs",
+    "test:apps": "node tests/integration/installed.mjs",
+    "build": "tsc -p packages/server"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.4.0"
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "4.6.7",
+    "typescript": "6.0.3",
+    "@types/node": "24.19.5"
   }
 }

@@ -70,7 +70,7 @@ Maintain two small, independently buildable reference applications in Artificium
 
 Start with minimal native shells and use Node runtime staging as the first shared extraction. Map each [reference application](architecture.md#reference-applications) feature to a framework requirement and a verification scenario. Keep consumer-specific functionality and tests in the products. Verify them before requesting builds of either product. Mysterium and Concordium retain their own adoption and regression checks.
 
-**Acceptance** — From Artificium alone, build and install both applications using a packaged framework candidate. Verify startup, local MCP, shutdown, replacement, coexistence and independent removal without real credentials. Repeat upgrades with different framework versions when available. Confirm the extraction works in both real products before expanding it substantially. See [ADR 0001](adr/0001-runtime-staging.md).
+**Acceptance** — From Artificium alone, build and install both applications using a packaged framework candidate. Verify startup, local MCP, shutdown, replacement, coexistence and independent removal without real credentials. Repeat upgrades with different framework versions when available. Complete a [provisional macOS draft](adr/0008-reference-first-draft.md) in the reference apps before consumer trials. Confirm both products can adopt each extraction before stabilizing it. See [ADR 0001](adr/0001-runtime-staging.md).
 
 ### 9. Release focused packages under one framework version
 
@@ -132,8 +132,8 @@ At the inventoried revisions, Mysterium declares `@modelcontextprotocol/sdk` v1 
 
 1. **Inventory both applications.** Compare implementations, tests, platform assumptions and maintenance costs. Recommend which behavior to extract, retain or defer. Document risks, dependencies and the first rollback plan.
 2. **Prove staging in Lucerna and Tabula.** Exercise both layouts with synthetic inputs, then package and test each installed application. Separate archive integrity from macOS signing and product-specific layout. Keep browser bundling and game module assembly local.
-3. **Validate adoption.** If staging offers no net benefit, record why and evaluate the next independent extraction. For a viable candidate, trial a versioned dependency in one consumer branch, verify the package, then repeat independently in the other. Confirm rollback before expanding the framework. Consumer changes require their own scope and review.
-4. **Prove the application SDK and desktop boundaries.** Review modern HTTP compatibility before implementing shared HTTP. Extend the reference apps to test stdio and stateful HTTP with both resource models and run Tabula's server independently for the standalone example. Prioritize further work on supervision, client integration and optional UI by demonstrated benefit.
+3. **Prove the application SDK and desktop boundaries.** Review modern HTTP compatibility before implementing shared HTTP. Extend the reference apps to test stdio and stateful HTTP with both resource models and run Tabula's server independently for the standalone example. Prioritize further work on supervision, client integration and optional UI by demonstrated benefit.
+4. **Validate adoption.** If staging offers no net benefit, record why and evaluate the next independent extraction. For a viable candidate, trial a versioned dependency in one consumer branch, verify the package, then repeat independently in the other. Confirm rollback before stabilizing the APIs. Consumer changes require their own scope and review.
 5. **Expand platform coverage.** Deliver Windows desktop integration and packaging after macOS, followed by Linux. Qualify each natively while continuing portable CI across all three systems.
 
 ## Open decisions

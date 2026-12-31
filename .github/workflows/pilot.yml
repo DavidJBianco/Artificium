@@ -27,6 +27,8 @@ jobs:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix apps/lucerna --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix apps/tabula --ignore-scripts --no-audit --no-fund
       - run: npm cache add tar@8.2.3
       - run: npm test
       - run: npm run test:packed
@@ -59,11 +61,13 @@ jobs:
       - name: Provision locked inputs
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm ci --prefix apps/support --ignore-scripts --no-audit --no-fund
+          npm ci --prefix apps/lucerna --ignore-scripts --no-audit --no-fund
+          npm ci --prefix apps/tabula --ignore-scripts --no-audit --no-fund
           npm cache add tar@8.2.3
           mkdir -p .cache
           curl --fail --retry 3 --proto '=https' -o .cache/node.tar.gz https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz
       - run: npm run test:runtime
+      - run: swift test
       - run: npm run build:apps
       - if: matrix.mac == 15
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

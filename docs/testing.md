@@ -2,7 +2,14 @@
 
 [Observed coverage](inventory.md#what-current-verification-establishes) · [Architecture](architecture.md) · [Milestones](roadmap.md)
 
-**Status — reference pilot.** [Run the pilot](developer-guide.md#run-the-pilot) to reproduce the [workflow](../.github/workflows/pilot.yml). Current coverage includes portable archive tests and package installation, native SwiftPM builds, installed stdio, recovery and same-build replacement. Later gates below apply as features land. Use the [native qualification policy](adr/0003-installed-evidence.md) for CI, startup and signing.
+**Status — provisional macOS draft.** [Run the pilot](developer-guide.md#run-the-pilot) to reproduce the [workflow](../.github/workflows/pilot.yml). Current coverage includes portable archive tests and package installation, native SwiftPM builds, installed stdio and opt-in HTTP, recovery and same-build replacement. Later gates below apply as features land. Use the [native qualification policy](adr/0003-installed-evidence.md) for CI, startup and signing.
+
+## Draft coverage
+
+- [Server tests](../tests/server.test.mjs) use SDK clients and local HTTP to exercise combined admission, parallel calls, route checks, bearer and origin rejection, unsupported revisions, cleanup, controlled expiry, a lost response and catalog errors. [Packed tests](../scripts/packed.mjs) create the apps from separate dependency locks and call headless Tabula over stdio. The viewer extension is present only in Lucerna.
+- [Swift tests](../tests/ArtificiumDesktopTests/DesktopTests.swift) exercise readiness, timeout, shutdown, profile ownership and argument boundaries without a window. Each sample resolves a disposable source tag and checks the resolved commit. The apps keep their views. No shared UI product is proposed for this draft.
+- [Installed tests](../tests/integration/installed.mjs) use normal app startup, drive native controls and exercise both stdio generations and session HTTP. They compare isolated readers and shared notes, change permissions, read a guide through both routes, retrieve viewer HTML, verify sample registration conflicts, kill the child and owner independently, replace and remove both apps.
+- Still unverified are actual AI desktop client behavior, viewer rendering in a real host, prior released versions, production credentials and signing, arbitrary settings writers and real product migrations. The example editor accepts only its own canonical JSON schema. It cannot establish safety for concurrent external editors. The tests use offline installs and synthetic local services. CI does not enforce a system-wide egress block.
 
 ## CI matrix
 

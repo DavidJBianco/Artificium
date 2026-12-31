@@ -4,7 +4,7 @@
 
 Use this guide when building a desktop companion or adopting one part of Artificium in an existing app. A **consumer** is an application that depends on Artificium. Its maintainer can delegate one small integration at a time to a coding agent.
 
-**Availability.** The [build helper](../packages/build/README.md) is a local candidate. Lucerna and Tabula demonstrate native startup and stdio. No package has been released. Server, UI and other framework interfaces in the [roadmap](roadmap.md#delivery-gates) remain plans. Check the exports at the actual dependency pin before writing an import.
+**Availability.** The [API guide](api-guide.md) documents three provisional packages. The reference apps exercise them together. Pending [consumer trials](adr/0008-reference-first-draft.md), no interface is stable and no package has been released.
 
 ## Run the pilot
 
@@ -12,10 +12,12 @@ Work from the Artificium root on Node 24 with npm. The [portable tests](../tests
 
 ~~~sh
 npm ci --ignore-scripts --no-audit --no-fund
+npm ci --prefix apps/lucerna --ignore-scripts --no-audit --no-fund
+npm ci --prefix apps/tabula --ignore-scripts --no-audit --no-fund
 npm cache add tar@8.2.3
 ~~~
 
-Run the portable checks offline. The second command creates a local archive and checksum in `out/`, installs it into an empty project and repeats the install from its generated lock. A cache miss here means the setup needs to be repeated with the same npm cache.
+Run the portable checks offline. Both commands compile the server and its declarations. The test suite uses ephemeral loopback ports. The second command checks both packed archives in `out/`, exercises clean dependency installation and calls Tabula headlessly. A cache miss here means the setup needs to be repeated with the same npm cache.
 
 ~~~sh
 npm test
@@ -25,7 +27,6 @@ npm run test:packed
 For the native checks use an Apple Silicon Mac, a logged-in desktop session and Xcode with SwiftPM. Provision the additional inputs once. To use an existing archive set `ARTIFICIUM_NODE_ARCHIVE` to its absolute path and skip the download. The [runtime pin](../scripts/runtime.mjs) applies to either source.
 
 ~~~sh
-npm ci --prefix apps/support --ignore-scripts --no-audit --no-fund
 mkdir -p .cache
 curl --fail --proto '=https' -o .cache/node.tar.gz https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz
 ~~~
@@ -33,12 +34,13 @@ curl --fail --proto '=https' -o .cache/node.tar.gz https://nodejs.org/dist/v24.2
 Build and verify offline from the same revision. Allow space for temporary copies of the bundles and images. Use a clean commit for evidence that another developer can reproduce.
 
 ~~~sh
+swift test
 npm run test:runtime
 npm run build:apps
 npm run test:apps
 ~~~
 
-To build one installer use `npm run build:apps -- lucerna` or `npm run build:apps -- tabula`. The [builder](../scripts/build.mjs) puts the reference-only AppKit shell beside each app's entry point in a fresh SwiftPM project. It stages Node using the packed helper and installs the separate server lock offline. It signs each app ad hoc and writes the DMG and build record to `out/`. Build both together before running the [installed test](../tests/integration/installed.mjs). A changed package checksum or Git revision requires a rebuild.
+To build one installer use `npm run build:apps -- lucerna` or `npm run build:apps -- tabula`. The [builder](../scripts/build.mjs) puts the reference-only AppKit shell beside each app's entry point in a fresh SwiftPM project. The builder resolves the Swift package from a temporary local Git tag, verifies the version, revision and lock, and builds with automatic resolution disabled. It stages Node using the packed helper and installs the app’s own locked SDK dependencies plus the server archive offline. It signs each app ad hoc and writes the DMG and build record to `out/`. Build both together before running the [installed test](../tests/integration/installed.mjs). A changed package checksum or Git revision requires a rebuild.
 
 The installed test opens temporary windows and menu items. It mounts each image read-only, copies the bundle, ejects the image and launches the installed executable under a disposable home. The test drives actual controls over inherited pipes with `--drive-ui`. It writes only synthetic registrations and never requires a user account with an external service. The executable and relay arguments remain separate even when paths include spaces.
 
@@ -79,7 +81,15 @@ The first reference apps illustrate two startup paths. Lucerna waits for synthet
 3. Validate arguments, check current scope and authorize each call. A cached tool listing grants no access. For a guide, advertise the summary and return the full Markdown only when requested. Verify a normal read works without fetching the guide.
 4. On disconnect, release only that client's resources. If a write loses its reply after dispatch, report the outcome as unknown and inspect state before deciding how to recover. Never replay it automatically.
 
-For later HTTP integration, follow the [protocol policy](adr/0007-protocol-compatibility.md). Stdio can serve both protocol generations where practical. Optional HTTP initially uses authenticated loopback sessions on MCP 2025-11-25. Each stdio connection or HTTP session occupies one slot. Two requests in a session share its slot. A session ID never replaces authentication.
+For opt-in HTTP integration, follow the [protocol policy](adr/0007-protocol-compatibility.md). Stdio can serve both protocol generations where practical. Optional HTTP initially uses authenticated loopback sessions on MCP 2025-11-25. Each stdio connection or HTTP session occupies one slot. Two requests in a session share its slot. A session ID never replaces authentication.
+
+## Choose a client connection
+
+**Prefer the installed stdio registration for local clients.** [Claude Desktop extensions](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors) support local processes. [ChatGPT custom MCP connections](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) use a remote endpoint or a configured Secure MCP Tunnel. A desktop window does not establish local network access. The draft provides no tunnel, public listener or remote authorization service. Neither product was tested directly.
+
+**To try HTTP locally**, stop the reference server, select **Enable local HTTP** and start it again. Each launch chooses a loopback port and generates a new synthetic bearer secret. The URL and token are in `http.json` inside the private app profile while enabled. Use only a trusted local client. Never commit, log or paste that file into chat. Normal shutdown removes it. After abnormal termination a leftover credential is stale and the next launch clears it. Tabula's **Configure** and **Remove** buttons edit only `sample-client.json` there.
+
+The [2025-11-25 transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) uses initialization and a session ID. Send the bearer credential on every request. Reuse the session across calls and explicitly terminate it on disconnect. The [2026-07-28 revision](https://modelcontextprotocol.io/specification/2026-07-28/changelog) removed HTTP session IDs. A modern-only HTTP client cannot use this draft. The same client might support local stdio. Validate the actual integration before promising support.
 
 ## Troubleshooting
 
@@ -88,7 +98,7 @@ Start at the first failing command in [Run the pilot](#run-the-pilot). For a pac
 | Symptom | What to check and how to recover |
 | --- | --- |
 | Cannot find `artificium-build` or a package subpath is unavailable | In the workspace run the root locked install. In a separate project install the packed archive locally. Use the named import from `artificium-build`. Check `npm ls artificium-build` in the failing project. |
-| `ENOTCACHED` during `test:packed` or `build:apps` | Check `npm config get cache` in the setup and test shells. A root install can cache the tarball while leaving package metadata absent. Repeat `npm cache add tar@8.2.3` during provisioning. For a missing server package also repeat the locked install under `apps/support`. Keep test execution offline. |
+| `ENOTCACHED` during `test:packed` or `build:apps` | Check `npm config get cache` in the setup and test shells. A root install can cache the tarball while leaving package metadata absent. Repeat `npm cache add tar@8.2.3` during provisioning. For a missing server package also repeat the locked install under the affected app directory. Keep test execution offline. |
 | `EPERM` or `EACCES` from npm | Identify the denied path. If the cache is unwritable, use a private writable cache for both provisioning and testing. For example, in a POSIX shell at the repository root run `export npm_config_cache="$PWD/.cache/npm"` before provisioning. Avoid elevating npm or changing ownership of unrelated files. |
 | `Node staging requires an Apple Silicon Mac` or `Unsupported Node target` | Run `node -p "[process.platform, process.arch]"`. Native staging requires `darwin` and `arm64` in the running Node process and in the options. On other hosts use the portable tests. On Apple Silicon check for a translated x64 Node installation. |
 | `Invalid staging path` or a missing archive | Pass absolute input and scratch paths. Check the archive override and make sure the parent already exists. Pass relative, separate destinations under the new stage. See [path rules](api-guide.md#stageoptions). |
@@ -97,6 +107,9 @@ Start at the first failing command in [Run the pilot](#run-the-pilot). For a pac
 | Installer record, checksum, resource or signature mismatch | Compare the Git revision and the package checksum with both `.dmg.json` records. Rebuild both apps together after any package or revision change. For retained installers restore the exact recorded inputs and revision. Editing a signed bundle invalidates its evidence. |
 | A menu or window assertion fails, or a duplicate exits with status 2 | Confirm a logged-in Mac desktop session and a fresh private home. Status 2 can mean the profile is unsafe or already locked. Quit only a copy you own. Preserve another user's process and profile. A headless check cannot establish window behavior. |
 | `Cannot reach the desktop server` or no tools appear | Start the installed app, allow simulated consent in Lucerna and wait for **ready**. Copy the current registration again if the app moved. Keep the bundled Node command and relay argument separate. A stopped app intentionally refuses connections. Inspect redacted stderr and keep stdout reserved for MCP. |
+| HTTP 401 or 403 | Use the current launch's credentials, exact numeric loopback host and correct origin. Never disable the checks. |
+| HTTP 400 or 404 | Check the path and protocol version. A session from a prior run, another route or an idle client can expire. Initialize a fresh session and inspect the state of any outstanding write before taking another action. |
+| HTTP 429 or a new stdio relay closes | Check for an abandoned session or another connected client. One desktop app can open multiple connections. Terminate unused sessions or wait for idle expiry. Concurrent calls on one session share its slot. |
 | Disk image remains attached | Close any open files in the disposable mount and eject that image. Confirm detachment before removing the preserved scratch directory. The Applications link on the image points to the system Applications folder. Never install through it during a test. |
 
 When reporting a failure, include the failing phase, host OS and CPU, build Node version, package pin, tested revision, error class and whether cleanup completed. Redact personal paths. Exclude environment dumps, account data, client files and raw MCP payloads.

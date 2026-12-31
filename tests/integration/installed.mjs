@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { mkdtemp, mkdir, rm, readFile, writeFile, access, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { Client } from '@modelcontextprotocol/client'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { install } from './installer.mjs'
 
@@ -63,14 +63,16 @@ async function expectState(app, state, command, visible = true) {
   if (state === 'ready') {
     assert.ok(event.pid > 1)
     const owner = execFileSync('ps', ['-p', String(event.pid), '-o', 'ppid=,command='], { encoding: 'utf8' })
-    const match = owner.trim().match(/^(\d+)\s+(.+\/MacOS\/node) (.+\/server\.mjs)$/)
+    const match = owner.trim().match(/^(\d+)\s+(.+\/MacOS\/node) (.+\/server\.mjs)( --http)?$/)
     assert.ok(match, 'Expected bundled Node and server entry point')
+    assert.equal(Boolean(match[4]), command === 'http')
     assert.equal(Number(match[1]), app.shell.pid)
     assert.equal(await realpath(match[2]), await realpath(actual.command))
     assert.equal(await realpath(match[3]), await realpath(join(app.bundle, 'Contents/Resources/server.mjs')))
     app.pid = event.pid
   } else assert.equal(event.pid, 0)
   console.log(app.name, state, visible ? 'visible' : 'hidden')
+  return event
 }
 
 function refused(app) {
@@ -111,7 +113,7 @@ async function connect(app, modern = false) {
   await bounded(client.connect(transport), 'client connection')
   const listing = await bounded(client.listTools(), 'discovery')
   assert.equal(client.getProtocolEra(), modern ? 'modern' : 'legacy')
-  assert.deepEqual(listing.tools.map(tool => tool.name), [app.tool])
+  assert.ok(listing.tools.some(tool => tool.name === app.tool))
   await read(app, client)
   console.log(app.name, client.getProtocolEra(), app.tool, 'passed')
   return { client, relay: transport.pid }
@@ -131,8 +133,72 @@ async function quit(app) {
   app.shell = null
 }
 
+async function exerciseHttp(app) {
+  const { url, token } = JSON.parse(await readFile(join(home, '.artificium-' + app.name.toLowerCase(), 'http.json')))
+  assert.equal(new URL(url).hostname, '127.0.0.1')
+  assert.equal((await fetch(url)).status, 401)
+  const client = new Client({ name: 'local-http', version: '1' })
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { authorization: 'Bearer ' + token } }
+  })
+  clients.add(client)
+  await bounded(client.connect(transport), 'HTTP initialization')
+  assert.ok(transport.sessionId)
+  assert.equal(client.getProtocolEra(), 'legacy')
+  const stdio = await connect(app)
+  const call = (c, name, args = {}) => bounded(c.callTool({ name, arguments: args }), name)
+  await Promise.all([read(app, client), read(app, client)])
+  if (app.name === 'Lucerna') {
+    const result = await call(client, 'read_document', { advance: 3 })
+    assert.equal(result.structuredContent.page, 3)
+    assert.equal((await call(stdio.client, 'read_document')).structuredContent.page, 0)
+    const view = await client.readResource({ uri: 'ui://lucerna/reader.html' })
+    assert.match(view.contents[0].text, /<details>/)
+    assert.equal((await call(client, 'read_document')).structuredContent.page, 3)
+  } else {
+    const list = async () => (await client.listTools()).tools.map(t => t.name)
+    assert.ok(!(await list()).includes('create_note'))
+    const guide = await call(stdio.client, 'get_skill', { name: 'review' })
+    const resource = await client.readResource({ uri: 'guide://tabula/review' })
+    assert.equal(guide.content[0].text, resource.contents[0].text)
+    await call(stdio.client, 'simulate_workspace', { mode: 'edit' })
+    assert.ok((await list()).includes('create_note'))
+    await call(client, 'create_note', { text: 'Shared note' })
+    assert.match((await call(stdio.client, 'list_notes')).content[0].text, /Shared note/)
+    await call(client, 'simulate_workspace', { mode: 'read' })
+    assert.ok(!(await list()).includes('create_note'))
+    const stale = await call(stdio.client, 'create_note', { text: 'Forbidden' })
+      .catch(error => { assert.match(error.message, /disabled|not found|unavailable/i); return { isError: true } })
+    assert.ok(stale.isError)
+    assert.doesNotMatch((await call(client, 'list_notes')).content[0].text, /Forbidden/)
+  }
+  await disconnect(stdio)
+  assert.ok((await client.listTools()).tools.some(t => t.name === app.tool))
+  await transport.terminateSession()
+  await client.close()
+  clients.delete(client)
+  console.log(app.name, 'authenticated stateful HTTP and stdio coexistence passed')
+}
+
 async function exercise(app) {
   await launch(app)
+  if (app.name === 'Tabula') {
+    const sample = join(home, '.artificium-tabula/sample-client.json')
+    const original = '{"Other":{"args":[],"command":"/fixture"}}'
+    await writeFile(sample, original)
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await expectState(app, 'ready', 'configure')).setup, 'Configured')
+      assert.deepEqual(JSON.parse(await readFile(sample)).Tabula, app.registered)
+    }
+    assert.equal((await expectState(app, 'ready', 'remove')).setup, 'Removed')
+    assert.equal(await readFile(sample, 'utf8'), original)
+    for (const conflict of ['{', '{"Tabula":{"args":[],"command":"/manual"}}']) {
+      await writeFile(sample, conflict)
+      assert.equal((await expectState(app, 'ready', 'configure')).setup, 'Check settings')
+      assert.equal(await readFile(sample, 'utf8'), conflict)
+    }
+  }
+  await assert.rejects(access(join(home, '.artificium-' + app.name.toLowerCase(), 'http.json')), { code: 'ENOENT' })
   const first = await connect(app)
   await disconnect(await connect(app, true))
   await read(app, first.client)
@@ -144,12 +210,17 @@ async function exercise(app) {
   await expectState(app, 'stopped', 'close', false)
   await expectState(app, 'stopped', 'show')
   refused(app)
-  await expectState(app, 'ready', 'toggle')
-  await disconnect(await connect(app))
+  await expectState(app, 'ready', 'http')
+  await exerciseHttp(app)
   process.kill(app.pid, 'SIGKILL')
   await expectState(app, 'failed')
   refused(app)
   await quit(app)
+  await launch(app)
+  app.shell.kill('SIGKILL')
+  await bounded(app.exit, 'owner death')
+  await gone(app.pid)
+  refused(app)
   await launch(app)
 }
 

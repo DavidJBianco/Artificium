@@ -17,6 +17,9 @@ export async function install(app) {
   assert.equal(record.target, 'darwin-arm64')
   assert.equal(record.version, '1.0.0')
   assert.equal(record.node, '24.24.0')
+  assert.equal(record.swift.version, '0.1.0')
+  const server = await readFile('out/artificium-server-0.1.0.tgz')
+  assert.equal(record.serverPin, createHash('sha256').update(server).digest('hex') + '  artificium-server-0.1.0.tgz')
   assert.equal(record.pin, (await readFile('out/artificium-build-0.1.0.tgz.sha256', 'utf8')).trim())
   const packed = await readFile('out/artificium-build-0.1.0.tgz')
   assert.equal(record.pin, createHash('sha256').update(packed).digest('hex') + '  artificium-build-0.1.0.tgz')
@@ -54,11 +57,18 @@ export async function install(app) {
   assert.equal(createHash('sha256').update(notice).digest('hex'), record.licenseSha256)
   assert.deepEqual((await readdir(resources)).sort(), [
     'App.icns', 'Artificium-LICENSE', license, 'app.mjs', 'endpoint.mjs',
-    'node_modules', 'package-lock.json', 'package.json', 'relay.mjs', 'server.mjs'
+    'node_modules', 'package-lock.json', 'package.json', 'relay.mjs', 'server.mjs', 'model.mjs',
+    ...(name === 'Lucerna' ? ['reader.mjs'] : ['headless.mjs', 'review.md'])
   ].sort())
   const modules = join(resources, 'node_modules')
-  assert.deepEqual((await readdir(modules)).sort(), ['.package-lock.json', '@modelcontextprotocol', 'zod'])
-  assert.deepEqual((await readdir(join(modules, '@modelcontextprotocol'))).sort(), ['core', 'server'])
+  const lock = JSON.parse(await readFile('apps/' + name.toLowerCase() + '/package-lock.json'))
+  const installed = JSON.parse(await readFile(join(modules, '.package-lock.json')))
+  const packages = Object.keys(lock.packages).filter(Boolean)
+  assert.deepEqual(Object.keys(installed.packages).sort(), [...packages, 'node_modules/artificium-server'].sort())
+  for (const key of packages) {
+    assert.equal(installed.packages[key].integrity, lock.packages[key].integrity)
+  }
+  assert.equal(installed.packages['node_modules/@modelcontextprotocol/ext-apps'] !== undefined, name === 'Lucerna')
   for (const file of [license, 'Artificium-LICENSE', 'App.icns', ...['@modelcontextprotocol/core',
     '@modelcontextprotocol/server', 'zod'].map(dep => 'node_modules/' + dep + '/LICENSE')]) {
     assert.ok((await stat(join(resources, file))).size > 0)
