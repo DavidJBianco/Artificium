@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm, writeFile, stat } from 'node:fs/promises'
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -63,6 +63,7 @@ for (const [name, entries] of Object.entries({
   symlink: [link(binary[0]), notice], ancestor: [link(root + '/bin'), ...good],
   hardlink: [[binary[0], Buffer.alloc(0), 'Link'], notice],
   traversal: [...good, [root + '/dir/../LICENSE', notice[1]]],
+  alias: [...good, [root + '/bin/./node', binary[1]]],
   absolute: [...good, ['/' + binary[0], binary[1]]], wrongRoot: [['bad/bin/node', binary[1]], notice],
   oversized: [binary, [notice[0], Buffer.alloc(2 * 1024 * 1024 + 1)]],
   truncated: archive(good).subarray(0, -8)
@@ -75,6 +76,17 @@ for (const [name, entries] of Object.entries({
     assert.deepEqual(await readdir(opts.parent), ['node.tar.gz'])
   })
 }
+
+test('unwritable staging parent preserves the input', {
+  skip: process.platform === 'win32' || process.getuid() === 0
+}, async t => {
+  const opts = await fixture(t)
+  await chmod(opts.parent, 0o500)
+  try {
+    await assert.rejects(stage(opts, assert.fail), { code: 'EACCES' })
+    assert.deepEqual(await readdir(opts.parent), ['node.tar.gz'])
+  } finally { await chmod(opts.parent, 0o700) }
+})
 
 test('public entry rejects unsupported platforms and invalid input', async t => {
   const opts = await fixture(t)

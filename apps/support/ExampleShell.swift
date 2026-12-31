@@ -34,6 +34,7 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         status.button?.title = name
         let menu = NSMenu()
         menu.addItem(withTitle: "Show " + name, action: #selector(show), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Copy MCP registration", action: #selector(copyRegistration), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Quit", action: #selector(quit), keyEquivalent: "q").target = self
         status.menu = menu
 
@@ -68,6 +69,17 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
 
     @objc private func clicked() {
         if child == nil { start() } else { stop() }
+    }
+
+    private var registration: [String: Any] {
+        ["command": node.path, "args": [resources.appendingPathComponent("relay.mjs").path]]
+    }
+
+    @objc private func copyRegistration() {
+        guard let data = try? JSONSerialization.data(withJSONObject: [name: registration], options: [.prettyPrinted]),
+              let text = String(data: data, encoding: .utf8) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     private func update(_ value: String) {
@@ -141,7 +153,7 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         case "toggle": toggle.performClick(nil)
         case "close": window.performClose(nil); report()
         case "show": status.menu?.performActionForItem(at: 0); report()
-        case "quit": status.menu?.performActionForItem(at: 1)
+        case "quit": status.menu?.performActionForItem(at: 2)
         default: break
         }
     }
@@ -149,9 +161,8 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private func report() {
         let event: [String: Any] = [
             "state": state, "pid": child?.processIdentifier ?? 0,
-            "menu": status.button?.title == name && status.menu?.items.count == 2 && status.isVisible,
-            "window": window.isVisible, "command": node.path,
-            "args": [resources.appendingPathComponent("relay.mjs").path]
+            "menu": status.button?.title == name && status.menu?.items.count == 3 && status.isVisible,
+            "window": window.isVisible, "registration": [name: registration]
         ]
         let bytes = try! JSONSerialization.data(withJSONObject: event)
         FileHandle.standardOutput.write(bytes + Data([10]))

@@ -1,6 +1,6 @@
 # Artificium roadmap
 
-**Planning draft.** The [PRD](PRD.md) and linked decision records cover Decisions 1–8. Platform order and portability are settled. The Windows and Linux targets are provisional. The [inventory](inventory.md) covers two pinned consumer revisions. No implementation, adoption or release is underway.
+**Reference pilot.** The [PRD](PRD.md) and linked decision records cover Decisions 1–8. Platform order and portability are settled. The Windows and Linux targets are provisional. The [inventory](inventory.md) covers two pinned consumer revisions. See the [developer guide](developer-guide.md#run-the-pilot) for the implemented trial. Consumer changes and releases require separate authorization.
 
 ## Maintainer decisions
 
@@ -44,22 +44,31 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 - [x] Prioritize macOS, Windows and Linux in that order and design for all three from the outset.
 - [x] Set the MCP protocol policy independently of the SDK version.
 - [x] Refresh the [consumer baselines](inventory.md#evidence-and-limits) and confirm both packagers still stage the same Node archive.
-- [ ] Recheck for drift at implementation start. Scope framework work separately from consumer changes, tagging and publication.
+- [x] Recheck for drift at implementation start. Scope framework work separately from consumer changes, tagging and publication.
 
 ### 1. Prove staging in both reference applications
 
-- [ ] Start with the [proposed layout](architecture.md#proposed-repository-layout), Node 24 and npm workspaces. Document locked setup, builds, offline tests and native checks with the first executable component.
-- [ ] Enable [CI incrementally](testing.md#ci-matrix). Prove hosted menu and window assertions on both Mac versions with minimal shells before expanding the desktop work.
-- [ ] Establish the [minimal Lucerna and Tabula applications](architecture.md#reference-applications). Each builds independently and owns its executable, settings and server. Use an independent SwiftPM manifest, a bundled Node relay and SDK v2 over stdio in each. Tie each feature to a framework requirement and test. Keep shared Swift library extraction for the desktop phase. Share synthetic fixtures and test drivers.
-- [ ] In Artificium alone, define two synthetic layouts, one archive contract and failure fixtures. Include unrelated symlinks like those in the real archive.
-- [ ] Run portable checks on macOS, Windows and Linux without Apple tools. Exercise unsupported runtime targets explicitly while only macOS staging is available.
-- [ ] Demonstrate the [staging checks](testing.md#runtime-staging) from a clean checkout and from the packed dependency on Node 22 and 24. Test a pin change without changing product code in the library.
-- [ ] Package each reference app with the staged runtime, apply ad hoc signatures and verify them. Pass the [reference application checks](testing.md#reference-application-checks) on macOS 15 and 26, then test both apps together. Replace one while the other serves MCP and reverse roles. Retain a [qualified baseline](testing.md#reference-installer-retention) for upgrades.
-- [ ] Compare total code, transitive dependencies, pin maintenance, packaging time and new failure paths with the short local scripts. Reject the extraction if it merely moves a few lines behind more glue.
+- [x] Start with the [proposed layout](architecture.md#proposed-repository-layout), Node 24 and npm workspaces. Document locked setup, builds, offline tests and native checks with the first executable component.
+- [x] Enable [CI incrementally](testing.md#ci-matrix). Prove hosted menu and window assertions on both Mac versions with minimal shells before expanding the desktop work.
+- [x] Establish the [minimal Lucerna and Tabula applications](architecture.md#reference-applications). Each builds independently and owns its executable, settings and server. Use an independent SwiftPM manifest, a bundled Node relay and SDK v2 over stdio in each. Tie each feature to a framework requirement and test. Keep shared Swift library extraction for the desktop phase. Share synthetic fixtures and test drivers.
+- [x] In Artificium alone, define two synthetic layouts, one archive contract and failure fixtures. Include unrelated symlinks like those in the real archive.
+- [x] Run portable checks on macOS, Windows and Linux without Apple tools. Exercise unsupported runtime targets explicitly while only macOS staging is available.
+- [x] Demonstrate the [staging checks](testing.md#runtime-staging) from a clean checkout and from the packed dependency on Node 22 and 24. Test a pin change without changing product code in the library.
+- [x] Package each reference app with the staged runtime, apply ad hoc signatures and verify them. Pass the [reference application checks](testing.md#reference-application-checks) on macOS 15 and 26, then test both apps together. Replace one while the other serves MCP and reverse roles. Retain a [qualified baseline](testing.md#reference-installer-retention) for upgrades.
+- [x] Compare total code, transitive dependencies, pin maintenance, packaging time and new failure paths with the short local scripts. Reject the extraction if it merely moves a few lines behind more glue.
 
 **Exit** — Require the complete pilot CI matrix. Both layouts pass staging checks. Both installed apps demonstrate readiness, MCP, shutdown, replacement, coexistence and independent removal. Record missing prior-version evidence explicitly. No consumer builds or publication are needed for this proof.
 
 **Maintenance decision for every extraction.** Identify a concrete deletion in each consumer. Compare the work saved with ongoing costs for framework code, reference apps, tests, releases and dependency upgrades. Record the evidence and whether to adopt, narrow or reject. If staging proves uneconomical, retire that helper, retain useful test infrastructure and assess the next independent candidate against the same criteria. Skip adoption of rejected work.
+
+### Pilot cost and recommendation
+
+**Keep the scope narrow.** Retain the build-only candidate for evaluation by the two maintainers. Its value is one tested rule for archive selection, strict signature checks and a bounded version, CPU and OS probe. The framework owns the verifier so callers cannot accidentally skip it. The application still chooses the version, digest, cache, override policy, layout and final signature.
+
+- At the [inspected revisions](inventory.md#evidence-and-limits), the matching blocks are five lines in Mysterium and six in Concordium. A call and placement of the verified files can cost about as much code. Mysterium gains a runtime probe and Concordium gains a second digest check on the actual snapshot extracted. Both gain the same rejection and cleanup tests.
+- The pilot adds 117 lines of library JavaScript and one pinned build dependency, `tar`, with no further production dependencies in this lock. Neither ships inside the apps. New costs include reviewing archive reader updates, maintaining package pins and releases, provisioning npm metadata and holding a bounded expanded archive in memory. The reference apps and installer tests can exercise later work even if this helper is retired.
+- On one Apple Silicon macOS 27.2.1 host with Node 24.24.0, three warm local archive trials took 1.11–1.17 seconds with system tar and 1.11–1.34 seconds with the helper. Both timed hashing, staging, signature verification and a runtime probe. Example builds including Swift and DMG creation took roughly 12–17 seconds each. These are local observations. Actual product build costs and net savings remain unmeasured.
+- Keep the existing consumer scripts until a maintainer authorizes a trial. Reject adoption if the added dependency and upgrade work outweigh the shared verification. The first pair uses one framework pin and same-build replacement. Prior-version upgrade and unequal-pin coverage remain unavailable.
 
 ### 2. Verify two independent adoptions
 

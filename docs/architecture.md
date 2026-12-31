@@ -2,7 +2,7 @@
 
 [Inventory](inventory.md) · [Plan and open decisions](roadmap.md) · [Testing](testing.md)
 
-**Status — planning.** The [PRD](PRD.md) and [first pilot decision](adr/0001-runtime-staging.md) establish the requirements, reference applications, focused packages, unified versioning and distribution channel. [Decision 4](adr/0002-sdk.md) sets the SDK baseline and [Decision 5](adr/0004-stateful-http.md) defines client lifetimes. [Decision 6](adr/0005-swiftpm.md) sets the macOS package boundary. [Decision 8](adr/0007-protocol-compatibility.md) sets the initial wire revisions. Concrete interfaces still need review. Nothing described here has shipped.
+**Status — reference pilot.** The [PRD](PRD.md) and [first pilot decision](adr/0001-runtime-staging.md) establish the requirements, reference applications, focused packages, unified versioning and distribution channel. [Decision 4](adr/0002-sdk.md) sets the SDK baseline and [Decision 5](adr/0004-stateful-http.md) defines client lifetimes. [Decision 6](adr/0005-swiftpm.md) sets the macOS package boundary. [Decision 8](adr/0007-protocol-compatibility.md) sets the initial wire revisions. Only the [staging helper](../packages/build/README.md) has a public candidate interface. The examples exercise it locally. Other framework APIs remain prospective and no release has shipped.
 
 ## What gets installed
 
@@ -31,8 +31,9 @@ Use Node 24 for development and npm workspaces for local builds. Start with a ro
 | Path | Purpose |
 | --- | --- |
 | `packages/build/` | Initial build-only package for runtime staging. Test its packed interface on Node 22 and 24. |
-| `apps/lucerna/` and `apps/tabula/` | Independent reference apps. Each has its own SwiftPM manifest, application dependencies, relay and installer. |
-| `tests/fixtures/` and `tests/integration/` | Synthetic data, isolated package installs, local clients and shared checks. |
+| `apps/lucerna/` and `apps/tabula/` | Independent reference apps. Each has its own SwiftPM manifest, startup choice, synthetic tool and installer. |
+| `apps/support/` | AppKit shell source, private socket and stdio scripts, and locked server dependencies copied into each isolated build. No shared service or installed library. |
+| `tests/` | Synthetic staging fixtures and integration tests of installed apps. |
 | `scripts/` and `.github/workflows/` | Reproducible local commands and CI entry points. |
 | `docs/` | Requirements, inventory, decision records and verification plans. |
 

@@ -54,7 +54,7 @@ function select(bytes, root) {
   // Never use entry names as output paths or ask tar to extract links.
   for (const entry of entriesSync(data, { strict: true, platform: 'posix' })) {
     if (++count > 20000) throw Error('Too many archive entries')
-    const name = entry.path.replace(/\/$/, '')
+    const name = entry.type === 'Directory' ? entry.path.replace(/\/$/, '') : entry.path
     if (name.split('/')[0] !== root || name.includes('\\') ||
         name.split('/').some(part => !part || part === '.' || part === '..')) {
       throw Error('Unexpected archive path')

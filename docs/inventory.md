@@ -15,7 +15,7 @@ Read-only inspection of local `dev`, including each agent guide, build instructi
 
 **Baseline refresh.** Since the PR #34 snapshot (`7cd91b5`), Mysterium retired the standalone authentication helper and added prerelease and bundle version handling. The runtime staging block and DMG script are unchanged. Both consumers still duplicate the operation selected for the pilot.
 
-**Planning outcome.** The two products supply the evidence for [Decision 1](adr/0001-runtime-staging.md). Lucerna and Tabula are planned synthetic reference apps inside Artificium. They will exercise the common staging step before either product trial.
+**Planning outcome.** The two products supply the evidence for [Decision 1](adr/0001-runtime-staging.md). Lucerna and Tabula are synthetic reference apps inside Artificium. They exercise the common staging step before either product trial.
 
 This review covers committed source, test assertions and read-only inspection of two locally cached Node archives. No build, installer, live workflow, account, remote CI history or published asset was exercised. Artificium remains in planning. The [PRD](PRD.md) governs conflicts between desired behavior and these snapshots.
 

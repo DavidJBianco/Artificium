@@ -40,7 +40,8 @@ async function assemble(id, temp, stageNode, pin) {
   const contents = join(app, 'Contents')
   const resources = join(contents, 'Resources')
   await mkdir(app, { recursive: true })
-  const { directory } = await stageNode({ ...runtime, parent: temp, license })
+  const { directory, licensePath } = await stageNode({ ...runtime, parent: temp, license })
+  const licenseSha256 = createHash('sha256').update(await readFile(licensePath)).digest('hex')
   await rename(directory, contents)
   await cp(join(bin, name), join(contents, 'MacOS', name))
   run('strip', '-S', join(contents, 'MacOS', name))
@@ -68,7 +69,8 @@ async function assemble(id, temp, stageNode, pin) {
     '-srcfolder', volume, '-ov', dmg)
   const sha256 = createHash('sha256').update(await readFile(dmg)).digest('hex')
   const evidence = { name, version, pin, sha256, revision: run('git', 'rev-parse', 'HEAD'),
-    node: runtime.version, target: 'darwin-arm64', host: run('sw_vers', '-productVersion') }
+    node: runtime.version, licenseSha256, target: 'darwin-arm64',
+    buildNode: process.version, host: run('sw_vers', '-productVersion') }
   await writeFile(dmg + '.json', JSON.stringify(evidence, null, 2) + '\n')
   console.log(evidence)
 }

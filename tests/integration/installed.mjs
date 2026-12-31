@@ -50,8 +50,9 @@ async function expectState(app, state, command, visible = true) {
   assert.equal(event.window, visible)
   assert.equal(event.menu, true)
   // Foundation may return the decomposed spelling of the same APFS path.
-  const actual = { command: event.command, args: event.args }
-  assert.equal(JSON.stringify(actual).normalize(), JSON.stringify(app.registration).normalize())
+  assert.deepEqual(Object.keys(event.registration), [app.name])
+  const actual = event.registration[app.name]
+  assert.deepEqual(JSON.parse(JSON.stringify(actual).normalize()), app.registration)
   if (!app.registered) {
     const entries = JSON.parse(await readFile(registrations))
     entries[app.name] = actual
@@ -65,7 +66,7 @@ async function expectState(app, state, command, visible = true) {
     const match = owner.trim().match(/^(\d+)\s+(.+\/MacOS\/node) (.+\/server\.mjs)$/)
     assert.ok(match, 'Expected bundled Node and server entry point')
     assert.equal(Number(match[1]), app.shell.pid)
-    assert.equal(await realpath(match[2]), await realpath(event.command))
+    assert.equal(await realpath(match[2]), await realpath(actual.command))
     assert.equal(await realpath(match[3]), await realpath(join(app.bundle, 'Contents/Resources/server.mjs')))
     app.pid = event.pid
   } else assert.equal(event.pid, 0)
@@ -202,5 +203,7 @@ try {
     app.shell.stdin.end()
     try { await bounded(app.exit, 'cleanup') } catch { app.shell.kill('SIGKILL') }
   }
+  // Never recurse through a volume whose detach failed.
+  if (apps.some(app => app.mounted)) throw Error('Installer remains attached. Preserved temporary home.')
   await rm(home, { recursive: true, force: true })
 }

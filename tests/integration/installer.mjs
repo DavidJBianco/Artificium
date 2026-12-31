@@ -25,6 +25,7 @@ export async function install(app) {
   run('hdiutil', 'verify', dmg)
   const mount = join(home, 'media')
   run('hdiutil', 'attach', '-readonly', '-nobrowse', '-mountpoint', mount, dmg)
+  app.mounted = true
   try {
     assert.equal(await readlink(join(mount, 'Applications')), '/Applications')
     assert.ok((await stat(join(mount, '.VolumeIcon.icns'))).size > 0)
@@ -34,6 +35,7 @@ export async function install(app) {
     run('ditto', source, bundle)
   } finally {
     run('hdiutil', 'detach', mount)
+    app.mounted = false
   }
 
   run('codesign', '--verify', '--deep', '--strict', bundle)
@@ -48,6 +50,12 @@ export async function install(app) {
   assert.deepEqual((await readdir(bin)).sort(), [name, 'node'])
   run('codesign', '--verify', '--strict', join(bin, 'node'))
   const resources = join(contents, 'Resources')
+  const notice = await readFile(join(resources, license))
+  assert.equal(createHash('sha256').update(notice).digest('hex'), record.licenseSha256)
+  assert.deepEqual((await readdir(resources)).sort(), [
+    'App.icns', 'Artificium-LICENSE', license, 'app.mjs', 'endpoint.mjs',
+    'node_modules', 'package-lock.json', 'package.json', 'relay.mjs', 'server.mjs'
+  ].sort())
   const modules = join(resources, 'node_modules')
   assert.deepEqual((await readdir(modules)).sort(), ['.package-lock.json', '@modelcontextprotocol', 'zod'])
   assert.deepEqual((await readdir(join(modules, '@modelcontextprotocol'))).sort(), ['core', 'server'])

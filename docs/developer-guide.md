@@ -40,6 +40,8 @@ To build one installer use `npm run build:apps -- lucerna` or `npm run build:app
 
 The installed test opens temporary windows and menu items. It mounts each image read-only, copies the bundle, ejects the image and launches the installed executable under a disposable home. The test drives actual controls over inherited pipes with `--drive-ui`. It writes only synthetic registrations and never requires a user account with an external service. The executable and relay arguments remain separate even when paths include spaces.
 
+When trying a reference app manually, open its status menu and choose **Copy MCP registration**. The JSON contains one entry keyed by application name. Review the installed paths before adding the entry to a local client's server map. Launch the app first and allow the simulated account in Lucerna. To undo the trial remove just that entry, quit the app and remove the bundle. Its private profile under `~/.artificium-lucerna` or `~/.artificium-tabula` remains separate. The automated checks use disposable homes and leave the clipboard alone.
+
 Use the [CI workflow](../.github/workflows/pilot.yml) to compare host results. The macOS 15 job supplies one pair of installers for both native test hosts. Portable success alone establishes no installer support.
 
 ## Start a task

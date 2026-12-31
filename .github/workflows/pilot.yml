@@ -35,7 +35,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [15, 26]
+        include:
+          - mac: 15
+            node: 24
+          - mac: 26
+            node: 22
     runs-on: macos-${{ matrix.mac }}
     timeout-minutes: 20
     steps:
@@ -44,7 +48,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24
+          node-version: ${{ matrix.node }}
           package-manager-cache: false
       - name: Verify native host
         run: |

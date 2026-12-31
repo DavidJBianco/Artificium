@@ -1,7 +1,6 @@
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rm } from 'node:fs/promises'
-import { stageNode } from 'artificium-build'
 import { tmpdir } from 'node:os'
 
 export const runtime = {
@@ -14,6 +13,7 @@ export const runtime = {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { stageNode } = await import('artificium-build')
   const { directory } = await stageNode({ ...runtime, parent: tmpdir(), license: 'Resources/Node-LICENSE' })
   await rm(directory, { recursive: true })
   console.log('Verified official runtime signature, version, CPU and OS')
