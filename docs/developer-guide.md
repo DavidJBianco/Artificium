@@ -1,5 +1,7 @@
 # Artificium developer guide
 
+[API guide](api-guide.md) · [Run the pilot](#run-the-pilot) · [Troubleshooting](#troubleshooting) · [Handoff](#verify-and-hand-off)
+
 Use this guide when building a desktop companion or adopting one part of Artificium in an existing app. A **consumer** is an application that depends on Artificium. Its maintainer can delegate one small integration at a time to a coding agent.
 
 **Availability.** The [build helper](../packages/build/README.md) is a local candidate. Lucerna and Tabula demonstrate native startup and stdio. No package has been released. Server, UI and other framework interfaces in the [roadmap](roadmap.md#delivery-gates) remain plans. Check the exports at the actual dependency pin before writing an import.
@@ -78,6 +80,26 @@ The first reference apps illustrate two startup paths. Lucerna waits for synthet
 4. On disconnect, release only that client's resources. If a write loses its reply after dispatch, report the outcome as unknown and inspect state before deciding how to recover. Never replay it automatically.
 
 For later HTTP integration, follow the [protocol policy](adr/0007-protocol-compatibility.md). Stdio can serve both protocol generations where practical. Optional HTTP initially uses authenticated loopback sessions on MCP 2025-11-25. Each stdio connection or HTTP session occupies one slot. Two requests in a session share its slot. A session ID never replaces authentication.
+
+## Troubleshooting
+
+Start at the first failing command in [Run the pilot](#run-the-pilot). For a packaging defect reproduce the smallest failing [API call](api-guide.md#run-a-complete-example) before rebuilding a disk image. Error messages below are diagnostic clues. Avoid branching on their exact wording.
+
+| Symptom | What to check and how to recover |
+| --- | --- |
+| Cannot find `artificium-build` or a package subpath is unavailable | In the workspace run the root locked install. In a separate project install the packed archive locally. Use the named import from `artificium-build`. Check `npm ls artificium-build` in the failing project. |
+| `ENOTCACHED` during `test:packed` or `build:apps` | Check `npm config get cache` in the setup and test shells. A root install can cache the tarball while leaving package metadata absent. Repeat `npm cache add tar@8.2.3` during provisioning. For a missing server package also repeat the locked install under `apps/support`. Keep test execution offline. |
+| `EPERM` or `EACCES` from npm | Identify the denied path. If the cache is unwritable, use a private writable cache for both provisioning and testing. For example, in a POSIX shell at the repository root run `export npm_config_cache="$PWD/.cache/npm"` before provisioning. Avoid elevating npm or changing ownership of unrelated files. |
+| `Node staging requires an Apple Silicon Mac` or `Unsupported Node target` | Run `node -p "[process.platform, process.arch]"`. Native staging requires `darwin` and `arm64` in the running Node process and in the options. On other hosts use the portable tests. On Apple Silicon check for a translated x64 Node installation. |
+| `Invalid staging path` or a missing archive | Pass absolute input and scratch paths. Check the archive override and make sure the parent already exists. Pass relative, separate destinations under the new stage. See [path rules](api-guide.md#stageoptions). |
+| `Archive digest mismatch`, missing member or unexpected archive path | Recheck the version, platform, CPU and archive format. On macOS compare `shasum -a 256 .cache/node.tar.gz` with the [reviewed pin](../scripts/runtime.mjs), using the override path if set. Reacquire a corrupt input separately. Never replace the trusted digest with a value from a rejected download. |
+| Signature failure, probe timeout or `Unexpected Node build` | Run `npm run test:runtime` to isolate staging. Verify the host architecture and execution permissions on the scratch volume. Discard the failed candidate. Keep signature verification enabled and preserve the previous installation. |
+| Installer record, checksum, resource or signature mismatch | Compare the Git revision and the package checksum with both `.dmg.json` records. Rebuild both apps together after any package or revision change. For retained installers restore the exact recorded inputs and revision. Editing a signed bundle invalidates its evidence. |
+| A menu or window assertion fails, or a duplicate exits with status 2 | Confirm a logged-in Mac desktop session and a fresh private home. Status 2 can mean the profile is unsafe or already locked. Quit only a copy you own. Preserve another user's process and profile. A headless check cannot establish window behavior. |
+| `Cannot reach the desktop server` or no tools appear | Start the installed app, allow simulated consent in Lucerna and wait for **ready**. Copy the current registration again if the app moved. Keep the bundled Node command and relay argument separate. A stopped app intentionally refuses connections. Inspect redacted stderr and keep stdout reserved for MCP. |
+| Disk image remains attached | Close any open files in the disposable mount and eject that image. Confirm detachment before removing the preserved scratch directory. The Applications link on the image points to the system Applications folder. Never install through it during a test. |
+
+When reporting a failure, include the failing phase, host OS and CPU, build Node version, package pin, tested revision, error class and whether cleanup completed. Redact personal paths. Exclude environment dumps, account data, client files and raw MCP payloads.
 
 ## Verify and hand off
 
