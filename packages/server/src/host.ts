@@ -140,6 +140,7 @@ export function createHost(options: HostOptions) {
     async function route(req: IncomingMessage, res: ServerResponse) {
       const reject = (status: number) => {
         if (res.headersSent) return res.destroy()
+        req.resume()
         res.writeHead(status, { 'cache-control': 'no-store', connection: 'close' }).end()
       }
       const headers = req.headers
@@ -159,7 +160,9 @@ export function createHost(options: HostOptions) {
       let body
       if (method === 'POST') {
         if (headers['content-type']?.split(';')[0]?.trim() !== 'application/json') return reject(415)
-        if (Number(headers['content-length']) > maxBody) return reject(413)
+        // Enforce the same streaming bound for fixed and chunked requests.
+        // Closing from headers alone can reset an in-flight upload before
+        // the client receives the 413 response on macOS.
         try { body = await parse(req) } catch (e) { return reject(e instanceof RangeError ? 413 : 400) }
       }
       if (stopped) return reject(503)

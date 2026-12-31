@@ -70,13 +70,22 @@ test('a lost write response cannot trigger another dispatch after reconnect', { 
 })
 
 test('HTTP guard and protocol failures do not reserve a slot', async t => {
-  const { host, send } = await fixture(t)
+  const { host, send, url, headers } = await fixture(t)
   assert.equal((await send(initialize, { authorization: '' })).status, 401)
   assert.equal((await send(initialize, { origin: 'https://example.invalid' })).status, 403)
   assert.equal((await send(initialize, {}, '/unknown')).status, 404)
   assert.equal((await send({ ...initialize, params: { ...initialize.params, protocolVersion: modern } })).status, 400)
   assert.equal((await send({ ...initialize, method: 'tools/call' }, { 'MCP-Protocol-Version': modern })).status, 400)
   assert.equal((await send('x'.repeat(1024 * 1024))).status, 413)
+  const chunked = await fetch(url, {
+    method: 'POST', headers, duplex: 'half',
+    body: (async function * () {
+      yield Buffer.alloc(1024 * 1024)
+      yield Buffer.from('x')
+    })()
+  })
+  assert.equal(chunked.status, 413)
+  await chunked.text()
   assert.equal(host.count, 0)
 })
 
