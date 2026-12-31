@@ -14,7 +14,7 @@ Work from the Artificium root on Node 24 with npm. The [portable tests](../tests
 npm ci --ignore-scripts --no-audit --no-fund
 npm ci --prefix apps/lucerna --ignore-scripts --no-audit --no-fund
 npm ci --prefix apps/tabula --ignore-scripts --no-audit --no-fund
-npm cache add tar@8.2.3
+npm run cache:inputs
 ~~~
 
 Run the portable checks offline. Both commands compile the server and its declarations. The test suite uses ephemeral loopback ports. The second command checks both packed archives in `out/`, exercises clean dependency installation and calls Tabula headlessly. A cache miss here means the setup needs to be repeated with the same npm cache.
@@ -98,7 +98,7 @@ Start at the first failing command in [Run the pilot](#run-the-pilot). For a pac
 | Symptom | What to check and how to recover |
 | --- | --- |
 | Cannot find `artificium-build` or a package subpath is unavailable | In the workspace run the root locked install. In a separate project install the packed archive locally. Use the named import from `artificium-build`. Check `npm ls artificium-build` in the failing project. |
-| `ENOTCACHED` during `test:packed` or `build:apps` | Check `npm config get cache` in the setup and test shells. A root install can cache the tarball while leaving package metadata absent. Repeat `npm cache add tar@8.2.3` during provisioning. For a missing server package also repeat the locked install under the affected app directory. Keep test execution offline. |
+| `ENOTCACHED` during `test:packed` or `build:apps` | Check `npm config get cache` in the setup and test shells. A locked install may leave individual archives or SDK peer metadata absent. npm 10 can also report this as an undefined peer version with ERESOLVE. Repeat `npm run cache:inputs` during provisioning. For a missing server package also repeat the locked install under the affected app directory. Keep test execution offline. |
 | `EPERM` or `EACCES` from npm | Identify the denied path. If the cache is unwritable, use a private writable cache for both provisioning and testing. For example, in a POSIX shell at the repository root run `export npm_config_cache="$PWD/.cache/npm"` before provisioning. Avoid elevating npm or changing ownership of unrelated files. |
 | `Node staging requires an Apple Silicon Mac` or `Unsupported Node target` | Run `node -p "[process.platform, process.arch]"`. Native staging requires `darwin` and `arm64` in the running Node process and in the options. On other hosts use the portable tests. On Apple Silicon check for a translated x64 Node installation. |
 | `Invalid staging path` or a missing archive | Pass absolute input and scratch paths. Check the archive override and make sure the parent already exists. Pass relative, separate destinations under the new stage. See [path rules](api-guide.md#stageoptions). |

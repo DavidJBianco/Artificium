@@ -6,6 +6,7 @@
     "packages/*"
   ],
   "scripts": {
+    "cache:inputs": "node scripts/provision.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:packed": "npm run build && node scripts/packed.mjs",
     "test:runtime": "node scripts/runtime.mjs",

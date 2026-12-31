@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  npm_config_cache: ${{ github.workspace }}/.cache/npm
+
 jobs:
   portable:
     strategy:
@@ -29,7 +32,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm ci --prefix apps/lucerna --ignore-scripts --no-audit --no-fund
       - run: npm ci --prefix apps/tabula --ignore-scripts --no-audit --no-fund
-      - run: npm cache add tar@8.2.3
+      - run: npm run cache:inputs
       - run: npm test
       - run: npm run test:packed
 
@@ -63,7 +66,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix apps/lucerna --ignore-scripts --no-audit --no-fund
           npm ci --prefix apps/tabula --ignore-scripts --no-audit --no-fund
-          npm cache add tar@8.2.3
+          npm run cache:inputs
           mkdir -p .cache
           curl --fail --retry 3 --proto '=https' -o .cache/node.tar.gz https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz
       - run: npm run test:runtime
