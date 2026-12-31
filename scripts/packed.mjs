@@ -11,12 +11,14 @@ export function npm(args, cwd) {
     '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, encoding: 'utf8' })
 }
 
-export async function pack() {
+export async function pack(component = 'build') {
   const out = resolve('out')
   await mkdir(out, { recursive: true })
-  const [info] = JSON.parse(npm(['pack', '--pack-destination', out, '--json'], 'packages/build'))
-  assert.deepEqual(info.files.map(f => f.path).sort(),
-    ['LICENSE', 'README.md', 'archive.mjs', 'index.mjs', 'package.json'])
+  const [info] = JSON.parse(npm(['pack', '--pack-destination', out, '--json'], 'packages/' + component))
+  assert.equal(info.version, '0.1.0')
+  const files = component === 'build' ? ['README.md', 'archive.mjs', 'index.mjs'] :
+    ['index', 'catalog', 'host'].flatMap(module => ['dist/' + module + '.js', 'dist/' + module + '.d.ts'])
+  assert.deepEqual(info.files.map(f => f.path).sort(), ['LICENSE', ...files, 'package.json'].sort())
   const file = join(out, info.filename)
   const hash = createHash('sha256').update(await readFile(file)).digest('hex')
   await writeFile(file + '.sha256', hash + '  ' + info.filename + '\n')
@@ -45,4 +47,43 @@ export async function withPackage(file, check) {
   }
 }
 
-if (fileURLToPath(import.meta.url) === process.argv[1]) await withPackage(await pack())
+export async function installServer(id, dir, file) {
+  const { copyFile } = await import('node:fs/promises')
+  const src = join('apps', id)
+  const files = id === 'lucerna' ? ['reader.mjs'] : ['review.md', 'headless.mjs']
+  for (const name of ['package.json', 'package-lock.json', 'app.mjs', 'model.mjs', ...files]) {
+    await copyFile(join(src, name), join(dir, name))
+  }
+  npm(['ci', '--omit=dev'], dir)
+  npm(['install', '--no-save', file], dir)
+  npm(['ls', '--all'], dir)
+  const model = await import(pathToFileURL(join(dir, 'model.mjs')))
+  const controller = new AbortController()
+  const server = model.create({ signal: controller.signal })
+  controller.abort()
+  await server.close()
+}
+
+if (fileURLToPath(import.meta.url) === process.argv[1]) {
+  await withPackage(await pack())
+  const file = await pack('server')
+  for (const id of ['lucerna', 'tabula']) {
+    const dir = await mkdtemp(join(tmpdir(), 'Packed server é '))
+    try {
+      await installServer(id, dir, file)
+      if (id === 'tabula') {
+        const { Client } = await import('@modelcontextprotocol/client')
+        const { StdioClientTransport } = await import('@modelcontextprotocol/client/stdio')
+        const client = new Client({ name: 'headless', version: '1' })
+        try {
+          await client.connect(new StdioClientTransport({
+            command: process.execPath, args: [join(dir, 'headless.mjs')], cwd: dir, env: { HOME: dir }
+          }))
+          const reply = await client.callTool({ name: 'list_notes', arguments: {} })
+          assert.equal(reply.content[0].text, 'Sketch a new map')
+        } finally { await client.close() }
+      }
+    }
+    finally { await rm(dir, { recursive: true, force: true }) }
+  }
+}

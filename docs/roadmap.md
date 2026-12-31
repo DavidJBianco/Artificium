@@ -1,6 +1,6 @@
 # Artificium roadmap
 
-**Reference pilot.** The [PRD](PRD.md) and linked decision records cover Decisions 1–8. Platform order and portability are settled. The Windows and Linux targets are provisional. The [inventory](inventory.md) covers two pinned consumer revisions. See the [developer guide](developer-guide.md#run-the-pilot) for the implemented trial. Consumer changes and releases require separate authorization.
+**Provisional macOS draft.** The [PRD](PRD.md) and linked decision records cover Decisions 1–8. Platform order and portability are settled. The Windows and Linux targets are provisional. The [inventory](inventory.md) covers two pinned consumer revisions. Follow the [reference-first decision](adr/0008-reference-first-draft.md) and [run the draft](developer-guide.md#run-the-pilot) before either consumer trial. Consumer changes and releases require separate authorization.
 
 ## Maintainer decisions
 
@@ -70,7 +70,28 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 - On one Apple Silicon macOS 27.2.1 host with Node 24.24.0, three warm local archive trials took 1.11–1.17 seconds with system tar and 1.11–1.34 seconds with the helper. Both timed hashing, staging, signature verification and a runtime probe. Example builds including Swift and DMG creation took roughly 12–17 seconds each. These are local observations. Actual product build costs and net savings remain unmeasured.
 - Keep the existing consumer scripts until a maintainer authorizes a trial. Reject adoption if the added dependency and upgrade work outweigh the shared verification. The first pair uses one framework pin and same-build replacement. Prior-version upgrade and unequal-pin coverage remain unavailable.
 
-### 2. Verify two independent adoptions
+### 2. Prove the server boundary
+
+- [x] Before implementing shared HTTP, review the clients that require 2026-07-28 HTTP and document the effect on Concordium. Keep the [Decision 8 baseline](adr/0007-protocol-compatibility.md) unless separately revised.
+- [x] Extend Lucerna with an isolated worker and MCP Apps v2 viewer. Extend Tabula with a shared backend simulator, dynamic capabilities and guides. Exercise both over stdio and opt-in stateful HTTP. Run Tabula headlessly for the standalone proof. Verify the [v2 dependency and protocol contracts](testing.md#protocol-and-discovery) before exposing shared SDK types.
+- [ ] Demonstrate static and changing availability, tool/resource parity, no speculative guide loading, viewer extension access and stale-call refusal.
+- [ ] Prove [combined admission and cleanup](testing.md#concurrency-and-lifecycle) in both reference apps with one and many clients, overlapping calls, idle expiry and lost responses.
+- [ ] Before introducing any cross-package dependency, prove the full graph installs from packed inputs without workspace links or unpublished registry names.
+
+**Exit** — The example runs independently, and each proposed helper removes real duplication without absorbing browser, pairing or mutation policy. If only a single app needs a helper, leave it there.
+
+### 3. Prove desktop behavior before sharing views
+
+- [ ] Identify one concrete deletion per consumer and compare the maintenance saved with the added build, test and dependency work. Trial `ArtificiumDesktop` from the root Swift package in Lucerna and Tabula. Pass the [Swift package checks](testing.md#swift-package-checks) without shared views.
+- [ ] Exercise start, stop, reopen, failure, owner death and restart without UI. Trial native supervision in Lucerna’s dashboard and Tabula’s sidebar before applying the same scenarios to the product shells. Avoid replacing a working event stream with polling or vice versa solely for consistency.
+- [ ] Check Lucerna’s copy-only setup and Tabula’s file edits first. Compare registration generation across both products. Share document editing only if a second app actually needs it and the conflict tests pass. Preserve the copy-only route and existing settings.
+- [ ] If justified, trial one optional `ArtificiumUI` status control in each existing layout. Evaluate accessibility and independent replacement. Treat pages, layouts and family styling as separate later decisions.
+
+**Exit** — Both apps retain familiar startup, stopping and setup behavior, can run with their original views, and pass installed tests independently. If the maintenance case fails, retain the existing consumer builds and document the result.
+
+**Draft assessment.** Both examples exercise the TypeScript host, shared catalog, Swift supervisor and registration generation. These could replace duplicate session maps, guards, profile locking, process shutdown and command encoding. Each product still owns backend operations, secret storage and UI. The extra SDK adapter, SwiftPM resolution, type checks and native fixture jobs are continuing costs. Keep JSON editing in Tabula until a second safe use case appears. Keep controls local until shared presentation earns its cost. See [current evidence and gaps](testing.md#draft-coverage).
+
+### 4. Verify two independent adoptions
 
 Only after the reference checks pass, trial the dependency in one product at a time. Concordium is the recommended first trial because its staging function is isolated and it can test prior-version upgrades. Separate consumer work requires its own authorization, branches from current `dev`, repository checks and reviews. Keep both products releasable at all times.
 
@@ -83,27 +104,9 @@ Use local archives for disposable trials. Before merging a JavaScript or TypeScr
 
 **Exit** — Each product deletes its duplicated step, passes consumer checks and can roll back without the other changing. If one cannot, pause that extraction, roll back as needed and record the maintenance decision. Independent candidates remain eligible for review.
 
-### 3. Prove the server boundary
-
-- [ ] Before implementing shared HTTP, review the clients that require 2026-07-28 HTTP and document the effect on Concordium. Keep the [Decision 8 baseline](adr/0007-protocol-compatibility.md) unless separately revised.
-- [ ] Extend Lucerna with an isolated worker and MCP Apps v2 viewer. Extend Tabula with a shared backend simulator, dynamic capabilities and guides. Exercise both over stdio and opt-in stateful HTTP. Run Tabula headlessly for the standalone proof. Verify the [v2 dependency and protocol contracts](testing.md#protocol-and-discovery) before exposing shared SDK types.
-- [ ] Demonstrate static and changing availability, tool/resource parity, no speculative guide loading, viewer extension access and stale-call refusal.
-- [ ] Prove [combined admission and cleanup](testing.md#concurrency-and-lifecycle) in both reference apps with one and many clients, overlapping calls, idle expiry and lost responses.
 - [ ] Verify each product independently against its own baseline under separate authorization. In Mysterium, review and verify the SDK and viewer upgrade separately before introducing shared MCP helpers. If blocked, [defer MCP adoption](adr/0002-sdk.md#evidence-before-adoption) without changing the staging trial.
-- [ ] Before introducing any cross-package dependency, prove the full graph installs from packed inputs without workspace links or unpublished registry names.
 - [ ] Trial shared client accounting one product at a time. Preserve Mysterium’s current limit. [Migrate Concordium](adr/0004-stateful-http.md#adoption-and-rollback) to stateful HTTP, verify target isolation and shared backend behavior, and update client guidance. Test rollback to each previous handler and lockfile.
-
-**Exit** — The example runs independently, and each proposed helper removes real duplication without absorbing browser, pairing or mutation policy. If only a single app needs a helper, leave it there.
-
-### 4. Prove desktop behavior before sharing views
-
-- [ ] Identify one concrete deletion per consumer and compare the maintenance saved with the added build, test and dependency work. Trial `ArtificiumDesktop` from the root Swift package in Lucerna and Tabula. Pass the [Swift package checks](testing.md#swift-package-checks) without shared views.
-- [ ] Exercise start, stop, reopen, failure, owner death and restart without UI. Trial native supervision in Lucerna’s dashboard and Tabula’s sidebar before applying the same scenarios to the product shells. Avoid replacing a working event stream with polling or vice versa solely for consistency.
-- [ ] Check Lucerna’s copy-only setup and Tabula’s file edits first. Compare registration generation across both products. Share document editing only if a second app actually needs it and the conflict tests pass. Preserve the copy-only route and existing settings.
 - [ ] After proving savings, seek separate authorization for each consumer. Preserve development, test and installed configurations, existing screens and installer checks. Rehearse rollback to the prior compiler commands and local supervision without rewriting user data.
-- [ ] If justified, trial one optional `ArtificiumUI` status control in each existing layout. Evaluate accessibility and independent replacement. Treat pages, layouts and family styling as separate later decisions.
-
-**Exit** — Both apps retain familiar startup, stopping and setup behavior, can run with their original views, and pass installed tests independently. If the maintenance case fails, retain the existing consumer builds and document the result.
 
 ### 5. Deliver Windows, then Linux
 

@@ -1,39 +1,30 @@
-import { McpServer } from '@modelcontextprotocol/server'
-import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { createServer } from 'node:net'
-import { lstatSync, unlinkSync } from 'node:fs'
-import { name, version, tool, description, read } from './app.mjs'
+import { lstatSync, unlinkSync, writeFileSync, rmSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { createHost } from 'artificium-server'
+import { create } from './model.mjs'
 import { endpoint } from './endpoint.mjs'
 
-function makeServer() {
-  const server = new McpServer({ name, version })
-  server.registerTool(tool, { description }, async () => ({
-    content: [{ type: 'text', text: read() }]
-  }))
-  return server
-}
-
-// The shell holds the exclusive profile lock across this child's lifetime.
 const path = endpoint()
 if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) unlinkSync(path)
-const clients = new Set()
-const listener = createServer(socket => {
-  clients.add(socket)
-  socket.on('error', () => socket.destroy())
-  const session = serveStdio(makeServer, {
-    transport: new StdioServerTransport(socket, socket, { maxBufferSize: 1024 * 1024 }),
-    onerror: () => console.error('MCP connection error')
-  })
-  socket.once('close', () => {
-    clients.delete(socket)
-    void session.close()
-  })
-})
+const host = createHost({ limit: 4, create, onError: phase => console.error('MCP', phase, 'failed') })
+const listener = createServer(socket => host.accept(socket))
+const config = './http.json'
+rmSync(config, { force: true })
+if (process.argv.includes('--http')) {
+  const token = randomBytes(32).toString('hex')
+  const base = await host.listenHttp({ token })
+  writeFileSync(config, JSON.stringify({ url: base + '/mcp', token }), { mode: 0o600, flag: 'wx' })
+}
 
-function stop() {
+let stopping = false
+async function stop() {
+  if (stopping) return
+  stopping = true
   listener.close()
-  for (const socket of clients) socket.destroy()
+  rmSync(config, { force: true })
   process.stdin.destroy()
+  await host.close()
 }
 
 process.stdin.once('end', stop).resume()

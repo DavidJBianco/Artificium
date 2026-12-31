@@ -2,7 +2,7 @@
 
 [Inventory](inventory.md) · [Plan and open decisions](roadmap.md) · [Testing](testing.md)
 
-**Status — reference pilot.** The [PRD](PRD.md) and [first pilot decision](adr/0001-runtime-staging.md) establish the requirements, reference applications, focused packages, unified versioning and distribution channel. [Decision 4](adr/0002-sdk.md) sets the SDK baseline and [Decision 5](adr/0004-stateful-http.md) defines client lifetimes. [Decision 6](adr/0005-swiftpm.md) sets the macOS package boundary. [Decision 8](adr/0007-protocol-compatibility.md) sets the initial wire revisions. Only the [staging helper](../packages/build/README.md) has a public candidate interface. The examples exercise it locally. Other framework APIs remain prospective and no release has shipped.
+**Status — provisional macOS draft.** The [PRD](PRD.md) and [first pilot decision](adr/0001-runtime-staging.md) establish the requirements, reference applications, focused packages, unified versioning and distribution channel. [Decision 4](adr/0002-sdk.md) sets the SDK baseline and [Decision 5](adr/0004-stateful-http.md) defines client lifetimes. [Decision 6](adr/0005-swiftpm.md) sets the macOS package boundary. [Decision 8](adr/0007-protocol-compatibility.md) sets the initial wire revisions. See the [API guide](api-guide.md) for the implemented build, SDK and Swift interfaces. These remain provisional pending [real-product trials](adr/0008-reference-first-draft.md). No release has shipped.
 
 ## What gets installed
 
@@ -31,8 +31,10 @@ Use Node 24 for development and npm workspaces for local builds. Start with a ro
 | Path | Purpose |
 | --- | --- |
 | `packages/build/` | Initial build-only package for runtime staging. Test its packed interface on Node 22 and 24. |
+| `packages/server/` | TypeScript host and catalog with SDK v2 peers. |
+| `Sources/ArtificiumDesktop/` | SwiftPM behavior library with no AppKit or SwiftUI dependency. |
 | `apps/lucerna/` and `apps/tabula/` | Independent reference apps. Each has its own SwiftPM manifest, startup choice, synthetic tool and installer. |
-| `apps/support/` | AppKit shell source, private socket and stdio scripts, and locked server dependencies copied into each isolated build. No shared service or installed library. |
+| `apps/support/` | AppKit shell source, private socket and stdio scripts copied into each isolated build. No shared service or installed library. |
 | `tests/` | Synthetic staging fixtures and integration tests of installed apps. |
 | `scripts/` and `.github/workflows/` | Reproducible local commands and CI entry points. |
 | `docs/` | Requirements, inventory, decision records and verification plans. |
@@ -43,9 +45,11 @@ Keep the shipped runtime pin independent of the development Node version. Use wo
 
 Lucerna and Tabula are independent applications in the Artificium repository. Each builds against the packaged public API in isolation and produces a native installer. Give each its own app identifier, profile, endpoint, credentials, registration key and version pin. Neither app imports the other, framework internals or consumer code.
 
-**First pilot.** Give each app a minimal native menu and window, an owned server using the official TypeScript MCP SDK v2, one synthetic read-only tool and a working stdio command. Lucerna waits for simulated consent and lists documents. Tabula starts automatically and lists local notes. Use different license destinations to exercise both packaging layouts. This is enough to test staging, startup, MCP and independent replacement before expanding the examples.
+**Initial pilot.** Give each app a minimal native menu and window, an owned server using the official TypeScript MCP SDK v2, one synthetic read-only tool and a working stdio command. Lucerna waits for simulated consent and lists documents. Tabula starts automatically and lists local notes. Use different license destinations to exercise both packaging layouts. This is enough to test staging, startup, MCP and independent replacement before expanding the examples.
 
 **Installed stdio path.** Each app registers its bundled Node executable and the path to its own small relay as separate command and argument values. The relay connects to that app’s private endpoint with a deadline and forwards MCP bytes to the already running server. If the server is stopped, return a clear error on stderr. Close the relay when either side disconnects. Keep the desktop shell responsible for launching and stopping the server. This choice applies to the reference apps only.
+
+**Current draft.** Both apps add opt-in authenticated session HTTP. Lucerna provides its own worker and viewer. Tabula shares an in-memory workspace across clients and confines settings edits to a synthetic document. The [verification plan](testing.md#draft-coverage) distinguishes these from later qualification gates.
 
 **Incremental coverage.** Every new example feature must exercise a named framework requirement and have a test. Add it when the corresponding work begins. Keep product-specific workflows in their respective consumers.
 
@@ -65,7 +69,7 @@ Share synthetic data, simulators, local test clients and installer drivers. Keep
 | Responsibility | First useful form | Exclusions and dependencies |
 | --- | --- | --- |
 | Build tools | One small ESM build dependency usable from existing `.mjs` scripts. [ADR 0001](adr/0001-runtime-staging.md). | No SDK, UI, production import, download on install or bundled runtime in the package. |
-| Server helpers | Later TypeScript functions for checking definitions, selecting metadata and accounting for client lifetimes. | No shell, native tooling or domain dependencies. Pass ordinary values and callbacks. An app can call the SDK directly in the same server. |
+| Server helpers | TypeScript functions for checking definitions, selecting metadata and accounting for client lifetimes. | No shell, native tooling or domain dependencies. Pass ordinary values and callbacks. An app can call the SDK directly in the same server. |
 | SDK integration | Thin registration and transport helpers for [SDK v2 only](adr/0002-sdk.md). Apps retain direct SDK access. | Verify peer ranges and types before exposing them. No v1 adapter. Lucerna alone needs `@modelcontextprotocol/ext-apps` v2 among the reference apps. |
 | macOS behavior | `ArtificiumDesktop` for proven common process supervision, lifecycle, status and configuration behavior. | Exercise it without SwiftUI. Keep event decoding, polling policy, sign-in and pairing with the apps. |
 | Optional macOS views | Add `ArtificiumUI` only when there is a useful shared SwiftUI component. | Views may depend on `ArtificiumDesktop`. Desktop behavior and the server remain usable without shared views. |
