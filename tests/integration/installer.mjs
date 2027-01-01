@@ -58,7 +58,7 @@ export async function install(app) {
   assert.deepEqual((await readdir(resources)).sort(), [
     'App.icns', 'Artificium-LICENSE', license, 'app.mjs', 'endpoint.mjs',
     'node_modules', 'package-lock.json', 'package.json', 'relay.mjs', 'server.mjs', 'model.mjs',
-    ...(name === 'Lucerna' ? ['reader.mjs'] : ['headless.mjs', 'review.md'])
+    ...(name === 'Lucerna' ? ['reader.mjs'] : ['headless.mjs', 'review.md', 'listener.mjs'])
   ].sort())
   const modules = join(resources, 'node_modules')
   const lock = JSON.parse(await readFile('apps/' + name.toLowerCase() + '/package-lock.json'))

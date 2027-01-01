@@ -31,7 +31,7 @@ mkdir -p .cache
 curl --fail --proto '=https' -o .cache/node.tar.gz https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz
 ~~~
 
-Build and verify offline from the same revision. Allow space for temporary copies of the bundles and images. Use a clean commit for evidence that another developer can reproduce.
+Build and verify offline from the same revision. Allow space for temporary copies of the bundles and images. Use a clean commit for evidence that another developer can reproduce. After provisioning, `npm run verify:macos` runs `npm test`, `npm run test:packed` and the four commands below in order. A failing step stops the run.
 
 ~~~sh
 swift test
@@ -59,7 +59,7 @@ Use the [CI workflow](../.github/workflows/pilot.yml) to compare host results. T
 | --- | --- | --- |
 | Stage a bundled Node runtime | [Staging decision](adr/0001-runtime-staging.md) | Version and digest pins, acquisition, cache, layout, final signing |
 | Expose a tool or guide | [Capability walkthrough](architecture.md#trace-one-capability) | Schemas, descriptions, permissions, errors, guide content and mutations |
-| Manage connections | [Client limits](adr/0004-stateful-http.md) | Resource isolation, queues, deadlines and recovery |
+| Manage connections | [Current host](api-guide.md#createhost) | Resource isolation, queues, deadlines and recovery |
 | Own a desktop server | [Startup and shutdown](architecture.md#desktop-ownership-and-readiness) | Consent, credential access, activation, UI and restart policy |
 | Update client registrations | [Settings and private data](architecture.md#settings-identity-and-private-data) | Which clients to configure, user approval and conflict handling |
 
@@ -81,7 +81,7 @@ The first reference apps illustrate two startup paths. Lucerna waits for synthet
 3. Validate arguments, check current scope and authorize each call. A cached tool listing grants no access. For a guide, advertise the summary and return the full Markdown only when requested. Verify a normal read works without fetching the guide.
 4. On disconnect, release only that client's resources. If a write loses its reply after dispatch, report the outcome as unknown and inspect state before deciding how to recover. Never replay it automatically.
 
-For opt-in HTTP integration, follow the [protocol policy](adr/0007-protocol-compatibility.md). Stdio can serve both protocol generations where practical. Optional HTTP initially uses authenticated loopback sessions on MCP 2025-11-25. Each stdio connection or HTTP session occupies one slot. Two requests in a session share its slot. A session ID never replaces authentication.
+**Revised 0.1.0 draft.** Use [transport selection](adr/0012-transport-selection.md) and [the host options](api-guide.md#createhost) to preserve existing behavior. Stdio and session HTTP each occupy persistent slots. Per-request HTTP has no persistent client identity. Calls compete for a separate request budget. Multiple requests can share a session. Check permissions for each call.
 
 ## Choose a client connection
 
@@ -89,7 +89,7 @@ For opt-in HTTP integration, follow the [protocol policy](adr/0007-protocol-comp
 
 **To try HTTP locally**, stop the reference server, select **Enable local HTTP** and start it again. Each launch chooses a loopback port and generates a new synthetic bearer secret. The URL and token are in `http.json` inside the private app profile while enabled. Use only a trusted local client. Never commit, log or paste that file into chat. Normal shutdown removes it. After abnormal termination a leftover credential is stale and the next launch clears it. Tabula's **Configure** and **Remove** buttons edit only `sample-client.json` there.
 
-The [2025-11-25 transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) uses initialization and a session ID. Send the bearer credential on every request. Reuse the session across calls and explicitly terminate it on disconnect. The [2026-07-28 revision](https://modelcontextprotocol.io/specification/2026-07-28/changelog) removed HTTP session IDs. A modern-only HTTP client cannot use this draft. The same client might support local stdio. Validate the actual integration before promising support.
+The [older HTTP protocol](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) permits serving clients with or without sessions. If issued an ID, retain it until explicit termination, expiry or restart. Send the bearer credential every time. [Modern HTTP](https://modelcontextprotocol.io/specification/2026-07-28/changelog) has no session IDs. Both examples support both generations on one path. Lucerna limits private page and preview operations to persistent clients. Tabula shares a listener with a synthetic WebSocket and keeps named workspaces independent. Verify actual client selection through multiple calls.
 
 ## Troubleshooting
 
@@ -105,11 +105,11 @@ Start at the first failing command in [Run the pilot](#run-the-pilot). For a pac
 | `Archive digest mismatch`, missing member or unexpected archive path | Recheck the version, platform, CPU and archive format. On macOS compare `shasum -a 256 .cache/node.tar.gz` with the [reviewed pin](../scripts/runtime.mjs), using the override path if set. Reacquire a corrupt input separately. Never replace the trusted digest with a value from a rejected download. |
 | Signature failure, probe timeout or `Unexpected Node build` | Run `npm run test:runtime` to isolate staging. Verify the host architecture and execution permissions on the scratch volume. Discard the failed candidate. Keep signature verification enabled and preserve the previous installation. |
 | Installer record, checksum, resource or signature mismatch | Compare the Git revision and the package checksum with both `.dmg.json` records. Rebuild both apps together after any package or revision change. For retained installers restore the exact recorded inputs and revision. Editing a signed bundle invalidates its evidence. |
-| A menu or window assertion fails, or a duplicate exits with status 2 | Confirm a logged-in Mac desktop session and a fresh private home. Status 2 can mean the profile is unsafe or already locked. Quit only a copy you own. Preserve another user's process and profile. A headless check cannot establish window behavior. |
+| A menu or window assertion fails, or a duplicate exits with status 2 | Confirm a logged-in Mac desktop session and a fresh private home. Status 2 indicates a duplicate. Status 3 indicates an ownership or storage error. Quit only a copy you own. Preserve another user's process and profile. A headless check cannot establish window behavior. |
 | `Cannot reach the desktop server` or no tools appear | Start the installed app, allow simulated consent in Lucerna and wait for **ready**. Copy the current registration again if the app moved. Keep the bundled Node command and relay argument separate. A stopped app intentionally refuses connections. Inspect redacted stderr and keep stdout reserved for MCP. |
 | HTTP 401 or 403 | Use the current launch's credentials, exact numeric loopback host and correct origin. Never disable the checks. |
 | HTTP 400 or 404 | Check the path and protocol version. A session from a prior run, another route or an idle client can expire. Initialize a fresh session and inspect the state of any outstanding write before taking another action. |
-| HTTP 429 or a new stdio relay closes | Check for an abandoned session or another connected client. One desktop app can open multiple connections. Terminate unused sessions or wait for idle expiry. Concurrent calls on one session share its slot. |
+| HTTP 429, capacity 503 or a new relay closes | Inspect `count`, `activeRequests` and `activeStreams` independently. Check idle sessions and pending upload bounds. A client that closes without DELETE can retain its slot until expiry. Do not automatically retry a write. |
 | Disk image remains attached | Close any open files in the disposable mount and eject that image. Confirm detachment before removing the preserved scratch directory. The Applications link on the image points to the system Applications folder. Never install through it during a test. |
 
 When reporting a failure, include the failing phase, host OS and CPU, build Node version, package pin, tested revision, error class and whether cleanup completed. Redact personal paths. Exclude environment dumps, account data, client files and raw MCP payloads.

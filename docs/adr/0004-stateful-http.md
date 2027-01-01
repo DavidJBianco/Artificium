@@ -1,6 +1,8 @@
 # ADR 0004 — Count stdio connections and stateful HTTP sessions
 
-**Accepted for planning · Decision 5, Option C** · [Connection model](../architecture.md#connections-and-operations) · [Test plan](../testing.md#concurrency-and-lifecycle)
+**Partly superseded · Decision 5.** [Decision 10](0010-admission.md) retains persistent slot accounting. [Decision 9](0009-mixed-mcp.md) replaces the session-only requirement and migration plan below.
+
+The following records the original decision for the first draft.
 
 ## Context
 

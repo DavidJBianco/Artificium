@@ -1,0 +1,350 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { randomBytes } from 'node:crypto'
+import { createServer, request } from 'node:http'
+import { Duplex, PassThrough } from 'node:stream'
+import { createInterface } from 'node:readline'
+import { setTimeout as wait } from 'node:timers/promises'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { z } from 'zod'
+import { McpServer } from '@modelcontextprotocol/server'
+import { createHost } from 'artificium-server'
+
+const token = randomBytes(32).toString('base64')
+const auth = { authorization: 'Bearer ' + token }
+const headers = { ...auth, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
+const info = { name: 'local-fixture', version: '1' }
+const modern = '2026-07-28'
+const pin = { pin: modern }
+const init = { jsonrpc: '2.0', id: 1, method: 'initialize',
+  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: info } }
+const list = { jsonrpc: '2.0', id: 2, method: 'tools/list' }
+function create(scope) {
+  const server = new McpServer(info)
+  server.registerTool('scope', {}, () => ({ content: [{ type: 'text', text: scope.path + '-' + scope.lifetime }] }))
+  return server
+}
+async function setup(t, opts = {}, config = {}, embedded = false) {
+  const host = createHost({ limit: 1, create, ...opts })
+  const options = { token, modern: true, paths: ['/mcp', '/more'], ...config }
+  let base, listener
+  if (embedded) {
+    listener = createServer()
+    listener.listen(0, '127.0.0.1')
+    await once(listener, 'listening')
+    const port = listener.address().port
+    const route = host.httpHandler({ ...options, port })
+    listener.on('request', (req, res) => req.url === '/peer' ? res.end('peer') : route(req, res))
+    base = 'http://127.0.0.1:' + port
+  } else base = await host.listenHttp(options)
+  const clients = []
+  t.after(async () => {
+    await Promise.allSettled(clients.map(c => c.close()))
+    await host.close()
+    listener?.close()
+    listener?.closeAllConnections()
+  })
+  const url = base + '/mcp'
+  async function connect(mode, path = '/mcp') {
+    const c = new Client(info, { versionNegotiation: { mode } })
+    const transport = new StreamableHTTPClientTransport(new URL(base + path), { requestInit: { headers: auth } })
+    clients.push(c)
+    await c.connect(transport)
+    return { c, transport }
+  }
+  async function send(data, extra = {}) {
+    const r = await fetch(url, { method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify(data) })
+    await r.text()
+    return r
+  }
+  return { host, base, url, connect, send }
+}
+const call = async c => (await c.callTool({ name: 'scope', arguments: {} })).content[0].text
+
+for (const embedded of [false, true]) {
+  for (const legacy of ['stateful', 'stateless']) {
+    test('mixed HTTP, embedded=' + embedded + ', legacy=' + legacy, { timeout: 9000 }, async t => {
+      const { host, base, connect, send } = await setup(t, {}, { legacy }, embedded)
+      const newer = embedded ? await connect(pin) : undefined
+      const old = await connect('legacy')
+      const next = newer ?? await connect(pin)
+      const auto = await connect('auto', '/more')
+      const stateful = legacy === 'stateful'
+      assert.equal(!!old.transport.sessionId, stateful)
+      assert.equal(next.transport.sessionId, undefined)
+      assert.equal(auto.c.getProtocolEra(), 'modern')
+      for (let n = 0; n < 2; n++) {
+        assert.deepEqual(await Promise.all([call(old.c), call(next.c), call(auto.c)]),
+          [stateful ? '/mcp-connection' : '/mcp-request', '/mcp-request', '/more-request'])
+      }
+      assert.equal(host.count, stateful ? 1 : 0)
+      const denied = await send(init, { authorization: '' })
+      assert.equal(denied.status, 401)
+      assert.equal(denied.headers.get('www-authenticate'), 'Bearer')
+      assert.equal((await send(list, { 'mcp-session-id': 'stale' })).status, stateful ? 404 : 400)
+      await old.c.close()
+      assert.equal(host.count, stateful ? 1 : 0)
+      if (stateful) {
+        const r = await fetch(base + '/mcp', { method: 'DELETE',
+          headers: { ...auth, 'mcp-session-id': old.transport.sessionId, 'mcp-protocol-version': '2025-11-25' } })
+        assert.equal(r.status, 200)
+      }
+      assert.equal(host.count, 0)
+      await host.close()
+      if (embedded) assert.equal(await (await fetch(base + '/peer')).text(), 'peer')
+    })
+  }
+}
+
+test('explicit transport restrictions and invalid configurations', async t => {
+  const { host, send, connect } = await setup(t, { stdio: false }, { legacy: false })
+  assert.equal(host.accept(new PassThrough()), false)
+  assert.equal((await send(init)).status, 400)
+  assert.equal(await call((await connect(pin)).c), '/mcp-request')
+  assert.throws(() => createHost({ limit: 1, create, maxBytes: 0 }))
+  const other = createHost({ limit: 1, create })
+  for (const bad of ['x'.repeat(33) + '=a', 'x'.repeat(33) + '\n', 'x'.repeat(33) + ' ']) {
+    await assert.rejects(other.listenHttp({ token: bad }))
+  }
+  await assert.rejects(other.listenHttp({ token, legacy: false, modern: false }))
+  await other.close()
+})
+
+test('a partial initialization cannot cross invalidate', { timeout: 5000 }, async t => {
+  const seen = Promise.withResolvers()
+  const { host, url, send } = await setup(t, {}, { authorize() { seen.resolve(); return true } })
+  const req = request(url, { method: 'POST', headers })
+  const response = once(req, 'response')
+  const data = JSON.stringify(init)
+  req.write(data.slice(0, 30))
+  await seen.promise
+  host.invalidate()
+  req.end(data.slice(30))
+  const [res] = await response
+  res.resume()
+  assert.equal(res.statusCode, 503)
+  assert.equal(host.count, 0)
+  assert.equal((await send(init)).status, 200)
+})
+
+test('active calls defer idle expiry and excess requests leave clients intact', { timeout: 6500 }, async t => {
+  const entered = Promise.withResolvers(), resume = Promise.withResolvers()
+  const { host, connect, send } = await setup(t, { httpIdleMs: 200, requestLimit: 1, create(scope) {
+    const server = create(scope)
+    server.registerTool('pause', {}, async () => {
+      entered.resolve()
+      await resume.promise
+      return { content: [] }
+    })
+    return server
+  } })
+  const newer = await connect(pin)
+  const { c, transport } = await connect('legacy')
+  const pending = c.callTool({ name: 'pause', arguments: {} })
+  try {
+    await entered.promise
+    await wait(300)
+    assert.equal(host.count, 1)
+    assert.equal(host.activeRequests, 1)
+    assert.equal((await send(list, { 'mcp-session-id': transport.sessionId })).status, 429)
+  } finally { resume.resolve() }
+  await pending
+  assert.equal(await call(c), '/mcp-connection')
+  assert.equal(await call(newer.c), '/mcp-request')
+  await wait(300)
+  assert.equal(host.activeRequests, 0)
+  assert.equal(host.count, 0)
+})
+
+function relay(host, factory) {
+  const input = new PassThrough(), output = new PassThrough()
+  const lines = createInterface({ input: output })[Symbol.asyncIterator]()
+  const stream = Duplex.from({ readable: input, writable: output })
+  assert.ok(host.accept(stream, factory))
+  return { input, stream, send: msg => input.write(JSON.stringify(msg) + '\n'),
+    next: async () => JSON.parse((await lines.next()).value) }
+}
+
+test('reverse stdio openings, discovery probe disposal and quiet relays', { timeout: 4500 }, async t => {
+  const scopes = []
+  const host = createHost({ limit: 2, idleMs: 50, stdioIdleMs: false, create })
+  t.after(() => host.close())
+  const a = relay(host, s => { scopes.push(['a', s]); return create(s) })
+  const b = relay(host, s => { scopes.push(['b', s]); return create(s) })
+  b.send({ jsonrpc: '2.0', method: 'server/discover', id: 7, params: { _meta: {
+    'io.modelcontextprotocol/protocolVersion': modern, 'io.modelcontextprotocol/clientCapabilities': {},
+    'io.modelcontextprotocol/clientInfo': info
+  } } })
+  assert.ok((await b.next()).result)
+  b.send(init)
+  assert.ok((await b.next()).result)
+  a.send(init)
+  assert.ok((await a.next()).result)
+  assert.deepEqual(scopes.map(([label]) => label), ['b', 'b', 'a'])
+  assert.equal(scopes[0][1].id, scopes[1][1].id)
+  assert.equal(scopes[0][1].instanceSignal.aborted, true)
+  assert.equal(scopes[0][1].signal.aborted, false)
+  await wait(100)
+  assert.equal(host.count, 2)
+  host.invalidate()
+  assert.ok(scopes.every(([, s]) => s.signal.aborted && s.instanceSignal.aborted))
+})
+
+test('byte ceilings apply to each stdio line and fixed or chunked uploads', { timeout: 6000 }, async t => {
+  const maxBytes = 1024
+  const { host, url, send } = await setup(t, { maxBytes, limit: 2 })
+  const padded = JSON.stringify(init).padEnd(maxBytes)
+  const a = relay(host)
+  a.input.write(padded + '\n' + JSON.stringify(list) + '\n')
+  assert.ok((await a.next()).result)
+  assert.ok((await a.next()).result)
+  assert.equal((await fetch(url, { method: 'POST', headers, body: padded })).status, 200)
+  assert.equal((await send('X'.repeat(maxBytes))).status, 413)
+  const response = await fetch(url, { method: 'POST', headers, duplex: 'half',
+    body: (async function * () { yield padded; yield ' ' })() })
+  assert.equal(response.status, 413)
+  a.input.write(padded + ' \n')
+  await new Promise(resolve => a.stream.once('close', resolve))
+  assert.equal(host.count, 1)
+})
+
+test('legacy session negotiation preserves earlier revisions and missing follow-up headers', async t => {
+  const { send } = await setup(t, { limit: 3 })
+  for (const protocolVersion of ['2025-03-26', '2025-06-18', '2025-11-25']) {
+    const r = await send({ ...init, params: { ...init.params, protocolVersion } })
+    assert.equal(r.status, 200)
+    const session = { 'mcp-session-id': r.headers.get('mcp-session-id') }
+    assert.ok(session['mcp-session-id'])
+    assert.equal((await send(list, session)).status, 200)
+    assert.equal((await send(list, { ...session, 'mcp-protocol-version': protocolVersion })).status, 200)
+    assert.equal((await send(list, { ...session, 'mcp-protocol-version': modern })).status, 400)
+  }
+})
+
+test('stdio overload rejects only the excess request and recovers capacity', { timeout: 5000 }, async t => {
+  const gate = Promise.withResolvers()
+  const host = createHost({ limit: 1, requestLimit: 1, create(scope) {
+    const server = create(scope)
+    server.registerTool('wait', {}, async () => { await gate.promise; return { content: [] } })
+    return server
+  } })
+  t.after(() => host.close())
+  const stream = relay(host)
+  stream.send(init)
+  await stream.next()
+  stream.send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'wait', arguments: {} } })
+  stream.send(list)
+  const error = await stream.next()
+  assert.equal(error.id, list.id)
+  assert.match(error.error.message, /busy/i)
+  gate.resolve()
+  assert.equal((await stream.next()).id, 3)
+  await wait(0)
+  stream.send(list)
+  assert.ok((await stream.next()).result)
+})
+
+test('a 14 MiB synthetic payload fits a 23 MiB policy over HTTP and stdio', { timeout: 30000 }, async t => {
+  const { send, host } = await setup(t, { limit: 2, maxBytes: 23 * 1024 * 1024, create(scope) {
+    const server = create(scope)
+    server.registerTool('upload', { inputSchema: z.strictObject({ media: z.string() }) }, ({ media }) => {
+      sizes.push(Buffer.from(media, 'base64').length)
+      return { content: [] }
+    })
+    return server
+  } })
+  const sizes = []
+  const message = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: {
+    name: 'upload', arguments: { media: Buffer.alloc(14 * 1024 * 1024, 34).toString('base64') }
+  } }
+  const session = (await send(init)).headers.get('mcp-session-id')
+  assert.equal((await send(message, { 'mcp-session-id': session })).status, 200)
+  const a = relay(host)
+  a.send(init)
+  await a.next()
+  a.send(message)
+  assert.ok((await a.next()).result)
+  assert.deepEqual(sizes, [14 * 1024 * 1024, 14 * 1024 * 1024])
+})
+
+test('subscription routing and cleanup are independent of ordinary request capacity', { timeout: 5000 }, async t => {
+  const { host, connect } = await setup(t, { requestLimit: 1, streamLimit: 2 })
+  const west = await connect(pin)
+  const east = await connect(pin, '/more')
+  const notices = []
+  west.c.setNotificationHandler('notifications/tools/list_changed', () => { notices.push('west') })
+  east.c.setNotificationHandler('notifications/tools/list_changed', () => { notices.push('east') })
+  const one = await west.c.listen({ toolsListChanged: true })
+  const two = await east.c.listen({ toolsListChanged: true })
+  assert.equal(host.activeStreams, 2)
+  assert.equal(await call(west.c), '/mcp-request')
+  host.notifications('/more').toolsChanged()
+  for (let i = 0; i < 60 && notices.length === 0; i++) await wait(10)
+  assert.deepEqual(notices, ['east'])
+  await one.close()
+  await two.close()
+  for (let i = 0; i < 60 && host.activeStreams; i++) await wait(10)
+  assert.equal(host.activeStreams, 0)
+  host.invalidate()
+  assert.equal(host.notifications('/more'), undefined)
+})
+
+test('pending uploads have a separate budget and teardown leaves the embedded listener usable',
+  { timeout: 6000 }, async t => {
+    const entered = Promise.withResolvers()
+    const { host, url, send, base } = await setup(t, { pendingLimit: 1 },
+      { authorize() { entered.resolve(); return true } }, true)
+    const req = request(url, { method: 'POST', headers })
+    const closed = new Promise(resolve => { req.on('error', resolve); req.on('close', resolve) })
+    req.write('{')
+    await entered.promise
+    assert.equal((await send(init)).status, 503)
+    assert.equal(host.count, 0)
+    await host.close()
+    await closed
+    assert.equal(await (await fetch(base + '/peer')).text(), 'peer')
+  })
+
+test('numeric and opt-in localhost authorities require exact ports and authentication', async t => {
+  const { url } = await setup(t, {}, { localhost: true, capacityStatus: 503 })
+  const port = new URL(url).port
+  async function post(host, origin) {
+    const req = request(url, { method: 'POST', headers: { ...headers, host, origin } })
+    const response = once(req, 'response')
+    req.end(JSON.stringify(init))
+    const [res] = await response
+    res.resume()
+    return res.statusCode
+  }
+  const host = 'localhost:' + port
+  assert.equal(await post('localhost:0', 'http://' + host), 403)
+  assert.equal(await post(host, 'http://localhost:0'), 403)
+  assert.equal(await post(host, 'http://' + host), 200)
+  assert.equal(await post(host, 'http://' + host), 503)
+})
+
+test('typed tools transform once and embedded guides are only loaded on demand', async t => {
+  const { checkCatalog, defineTool, registerCatalog } = await import('artificium-server')
+  let reads = 0
+  const tool = defineTool({ name: 'length', description: 'Show length',
+    inputSchema: z.strictObject({ label: z.string().transform(text => text.length) }),
+    run: ({ label }) => ({ content: [{ type: 'text', text: String(label) }] }) })
+  const catalog = { tools: [tool], guideTool: 'guide', guides: [{ name: 'help', uri: 'guide://example/help',
+    description: 'Read', when: 'If needed', read() { reads++; return 'Embedded help' } }] }
+  assert.deepEqual(checkCatalog(catalog), [])
+  assert.throws(() => checkCatalog({ ...catalog, reservedTools: ['length'] }))
+  assert.throws(() => checkCatalog({ ...catalog, reservedUris: ['guide://example/help'] }))
+  const { connect } = await setup(t, { create() {
+    const server = new McpServer(info)
+    registerCatalog(server, catalog)
+    return server
+  } })
+  const { c } = await connect(pin)
+  const reply = await c.callTool({ name: 'length', arguments: { label: 'test' } })
+  assert.equal(reply.content[0].text, '4')
+  assert.equal(reads, 0)
+  const result = await c.callTool({ name: 'guide', arguments: { name: 'help' } })
+  assert.equal(result.content[0].text, 'Embedded help')
+  assert.equal(reads, 1)
+})

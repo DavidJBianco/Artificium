@@ -13,7 +13,7 @@
 | Reference | Reviewed revision |
 | --- | --- |
 | Concordium `dev` | `32ed4dceeebdd9ef179d102ce476c2207b036e5f` · `0.8.0-alpha.2` |
-| Artificium `dev` | `9cfcf0ca2f69c94fa3914e600c6eef45231b460d65f02399556ea7f714650df1` · provisional `0.1.0` · [reference checks](https://github.com/DavidJBianco/Artificium/actions/runs/53055192309) |
+| Artificium baseline | `9cfcf0c` was the first draft. The [current candidate](#1-establish-parity-and-trial-node-staging) requires a new source pin and verified archives. |
 
 ## Local feedback only
 
@@ -57,12 +57,12 @@ npm run package:macos
 npm run test:installer
 ~~~
 
-**Candidate.** Use the already packed archive from `../Artificium/out/` for a disposable trial. These are the reviewed package digests. A matching version alone cannot identify a draft. Verify with `shasum -a 256` before installation. If missing or different, report the discrepancy and obtain a verified candidate from the Artificium agent.
+**Candidate.** For a disposable trial use the packed archives in `../Artificium/out/`. Record the source commit from both `.dmg.json` files and verify the package digests against the handoff and those records. Require matching revision and a clean source tree for the Swift trial. A matching version alone cannot identify a draft. Stop the affected trial on a mismatch.
 
 | Archive | SHA-256 |
 | --- | --- |
 | `artificium-build-0.1.0.tgz` | `4071a9d2e9abe52664cc90751fbb21ebc05266d4a98983f610b7817bc4ed6530` |
-| `artificium-server-0.1.0.tgz` | `45d6d8d1ef2aba0639259d783d05945c43942e30826816a9159200df868a9a1b` |
+| `artificium-server-0.1.0.tgz` | `bdf8a59eac977b8546df0cb27bf31e9c29fd34330622a300fd405320d1f5fc62` |
 
 Copy the verified build archive into ignored `test-output/artificium-trial/` in the trial worktree. Install it there from the Concordium root with `npm install --save-dev ./test-output/artificium-trial/artificium-build-0.1.0.tgz`. Inspect the lock diff and repeat `npm ci`. Keep local archive references and trial locks out of commits. Never depend on a sibling source tree at build or run time.
 
@@ -84,9 +84,11 @@ Start from the companion, connect a local MCP client through the installed comma
 | Supervision and setup | Evaluate [`ArtificiumDesktop`](api-guide.md#artificiumdesktop) using a disposable source fixture at the reviewed revision, as in [the builder](../scripts/build.mjs). Preserve the sidebar, preferences, existing control protocol, registration arguments, safe edits and installed/development differences. Check duplicate owners, deliberate stop, reopen, failure, restart and quit. No shared UI product is available. |
 | Transport and recovery | Preserve the stdio control handshake and target selection in `server/stdio.ts` and `server/local.ts`. Keep bridge pairing, permissions, storage, GM operations and write safeguards in Concordium. Track backend work separately from clients. Report a lost write reply as unknown and inspect before retrying. |
 
-**HTTP compatibility checkpoint.** Concordium currently handles `/mcp`, named targets and GM WebSocket upgrades on one listener in `server/index.ts`. The draft host owns its listener and accepts explicit paths. It cannot simply take over that port. Test this boundary separately. Record any missing integration hook. Preserve the existing handler while blocked.
+**HTTP compatibility checkpoint.** Use `host.httpHandler` on the existing loopback listener with `legacy: "stateless"` and `modern: true`. Preserve `/mcp`, named targets and GM upgrades. Keep HTTP opt-in. Preserve the original handler for rollback. Configure `maxBytes` at 23 MiB and disable established stdio expiry. Measure concurrent usage before accepting any finite ceiling. Keep the validated target in the per-stream factory closure and recheck live scope at dispatch.
 
-Before switching, inventory required clients and test [the session policy](adr/0007-protocol-compatibility.md). Stateful HTTP uses 2025-11-25 and excludes modern-only 2026-07-28 HTTP. Verify loopback, host, origin, bearer, size limits, per-request target checks, isolation across named routes, shared stdio/HTTP capacity, overlapping calls, expiry and reconnect. Keep the GM bridge functional with MCP HTTP disabled. Escalate any loss of supported behavior before accepting it. Never silently add a fallback or weaken validation.
+Before switching, capture the baseline for both protocol generations. Use [Decision 12](adr/0012-transport-selection.md). Neither HTTP generation should require a session ID for this trial. Test pinned, explicitly automatic and default clients simultaneously on default and named routes. Verify loopback, host, origin, bearer, size limits, per-request target checks, isolation across named routes, [separate connection and request limits](adr/0010-admission.md), overlapping calls, expiry and reconnect. Keep the GM bridge functional with MCP HTTP disabled. Escalate any loss of supported behavior before accepting it. Never silently add a fallback or weaken validation.
+
+Retain server and configuration-writer locking until [Decision 11](adr/0011-ownership.md) passes mixed-version contention and rollback checks. The current Swift directory lock cannot replace this coordination.
 
 ## 3. Hand off the trial
 

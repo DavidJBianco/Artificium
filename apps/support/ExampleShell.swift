@@ -22,6 +22,8 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private var remove: NSButton!
     private var quitting = false
     private var lock: ProfileLock?
+    private var applicationOwner: ApplicationInstance?
+    private var eventBuffer = Data()
 
     init(requiresConsent: Bool, configure: ((URL, ServerRegistration, Bool) throws -> Void)? = nil) {
         self.requiresConsent = requiresConsent
@@ -31,7 +33,32 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
         profile = URL(fileURLWithPath: home).appendingPathComponent(".artificium-" + name.lowercased())
-        do { lock = try ProfileLock(directory: profile) } catch { exit(2) }
+        do {
+            if requiresConsent {
+                applicationOwner = try ApplicationInstance(file: profile.appendingPathComponent("app.lock"),
+                    namespace: "org.artificium.lucerna.reopen") { [weak self] in
+                        guard let self, self.window != nil else { return }
+                        self.show()
+                    }
+                guard applicationOwner != nil else { exit(2) }
+            }
+            // Interoperate with the previous reference shell's directory lock.
+            lock = try ProfileLock(directory: profile)
+        } catch ProfileLock.Failure.occupied { exit(2) }
+        catch { exit(3) }
+        server.onOutput = { [weak self] id, chunk in
+            guard let self, id == self.server.generation else { return }
+            self.eventBuffer.append(chunk)
+            while let end = self.eventBuffer.firstIndex(of: 10) {
+                let line = String(decoding: self.eventBuffer[..<end], as: UTF8.self)
+                self.eventBuffer.removeSubrange(...end)
+                if self.driven && (line.hasPrefix("clients ") || line == "replaced") {
+                    self.feedback.stringValue = line
+                    self.report()
+                }
+            }
+            if self.eventBuffer.count > 4096 { self.server.stop() }
+        }
         server.onChange = { [weak self] state in
             guard let self else { return }
             self.update(state.rawValue)
@@ -127,8 +154,25 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         env["PATH"] = "/usr/bin:/bin"
         var args = [resources.appendingPathComponent("server.mjs").path]
         if http.state == .on { args.append("--http") }
+        eventBuffer = Data()
+        let launch = UUID().uuidString
+        env["ARTIFICIUM_LAUNCH"] = launch
         server.start(executable: node, arguments: args, directory: resources,
-                     environment: env, ready: Data("ready\n".utf8))
+                     environment: env, ready: requiresConsent ? Data("ready\n".utf8) : nil,
+                     startup: requiresConsent ? Data("library synthetic\n".utf8) : Data())
+        if !requiresConsent, let id = server.generation { poll(id, launch: launch) }
+    }
+
+    private func poll(_ id: UUID, launch: String) {
+        guard server.generation == id, server.state == .starting else { return }
+        let file = profile.appendingPathComponent("status.json")
+        if let bytes = try? Data(contentsOf: file), bytes.count <= 4096,
+           let values = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+           values["pid"] as? Int32 == server.pid, values["generation"] as? String == launch {
+            server.reportReady(generation: id)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.poll(id, launch: launch) }
     }
 
     @objc private func quit() {
@@ -141,6 +185,10 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private func drive(_ command: String) {
         switch command {
         case "http": http.performClick(nil); toggle.performClick(nil)
+        case "clients", "replace":
+            if let id = server.generation {
+                server.send(Data((command == "clients" ? "status\n" : "replace\n").utf8), generation: id)
+            }
         case "configure": install?.performClick(nil)
         case "remove": remove?.performClick(nil)
         case "toggle": toggle.performClick(nil)

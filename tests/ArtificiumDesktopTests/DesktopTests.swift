@@ -43,3 +43,54 @@ final class DesktopTests: XCTestCase {
         owner.onChange = nil
     }
 }
+
+extension DesktopTests {
+    @MainActor
+    func testOwnershipAndSnippets() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("app.lock")
+        let namespace = "org.artificium.fixture." + UUID().uuidString
+        var first = try ApplicationInstance(file: url, namespace: namespace) {}
+        XCTAssertNotNil(first)
+        XCTAssertNil(try ApplicationInstance(file: url, namespace: namespace) {})
+        first = nil
+        XCTAssertNotNil(try ApplicationInstance(file: url, namespace: namespace) {})
+        let link = dir.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        XCTAssertThrowsError(try ApplicationInstance(file: link, namespace: namespace) {})
+        let r = try ServerRegistration(command: "/App é/relay", args: [])
+        XCTAssertEqual(try r.toml(named: "a.b"), "[mcp_servers.\"a.b\"]\ncommand = \"/App é/relay\"\n")
+        XCTAssertTrue(try r.toml(named: "a", omitEmptyArgs: false).contains("args = []"))
+        let json = try JSONSerialization.jsonObject(with: r.clientJSON(named: "a")) as! [String: [String: [String: Any]]]
+        XCTAssertEqual(json["mcpServers"]?["a"]?["args"] as? [String], [])
+    }
+
+    @MainActor
+    func testPrivatePipe() async {
+        let server = ServerSupervisor()
+        let done = expectation(description: "stopped")
+        var events = Data()
+        server.onOutput = { id, bytes in
+            events.append(bytes)
+            if events == Data("hello\n".utf8) {
+                XCTAssertTrue(server.send(Data("bye\n".utf8), generation: id))
+            }
+            if events == Data("hello\nbye\n".utf8) { server.stop() }
+        }
+        server.onChange = { state in
+            if state == .stopped { done.fulfill() }
+        }
+        server.start(executable: URL(fileURLWithPath: "/bin/sh"),
+                     arguments: ["-c", "read line; printf re; /bin/sleep 0.05; printf 'ady\\n%s\\n' \"$line\"; /bin/cat"],
+                     directory: FileManager.default.temporaryDirectory, environment: [:],
+                     ready: Data("ready\n".utf8), startup: Data("hello\n".utf8))
+        let id = server.generation!
+        XCTAssertFalse(server.send(Data(count: 65537), generation: id))
+        await fulfillment(of: [done], timeout: 6)
+        XCTAssertNil(server.failure)
+        XCTAssertFalse(server.send(Data([1]), generation: id))
+        server.onOutput = nil
+        server.onChange = nil
+    }
+}

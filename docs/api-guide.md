@@ -2,12 +2,14 @@
 
 **Provisional macOS draft 0.1.0** · [Setup](developer-guide.md#run-the-pilot) · [Troubleshooting](developer-guide.md#troubleshooting) · [Package manifest](../packages/build/package.json)
 
+This guide covers the revised, unreleased 0.1.0 draft. Identify the build by source revision and archive digest. Earlier 0.1.0 archives lack the mixed host and ownership additions.
+
 | Package | Named export | Use it to |
 | --- | --- | --- |
 | `artificium-build` | [`stageNode(options)`](#stagenode) | Prepare a verified Node executable and its license for a macOS bundle. |
-| `artificium-server` | [`createHost(options)`](#createhost) | Accept stdio and optional authenticated stateful HTTP with one client limit. |
-| `artificium-server` | [`checkCatalog` and `registerCatalog`](#checkcatalog-and-registercatalog) | Validate app-owned definitions, publish tools and guides, refresh availability. |
-| `ArtificiumDesktop` | [`ProfileLock`, `ServerRegistration`, `ServerSupervisor`](#artificiumdesktop) | Own a macOS profile, generate client settings and supervise a server. |
+| `artificium-server` | [`createHost(options)`](#createhost) | Serve stdio and optional mixed-generation HTTP with independent connection and request limits. |
+| `artificium-server` | [`defineTool`, `checkCatalog` and `registerCatalog`](#checkcatalog-and-registercatalog) | Validate app-owned definitions, publish tools and guides, refresh availability. |
+| `ArtificiumDesktop` | [`ApplicationInstance`, `ProfileLock`, `ServerRegistration`, `ServerSupervisor`](#artificiumdesktop) | Own a macOS profile, generate client settings and supervise a server. |
 
 This is the public draft API at this revision. Import from the package root. The apps, test drivers and build scripts are examples and tooling. The synthetic MCP tools `list_documents` and `list_notes` belong to the apps. Interfaces can change after [real-app trials](roadmap.md#delivery-gates).
 
@@ -139,36 +141,65 @@ host.accept(Duplex.from({ readable: process.stdin, writable: process.stdout }))
 
 | Option | Contract |
 | --- | --- |
-| `limit` | Required positive safe integer. Every stdio connection and each initialized HTTP session occupies one slot. Setup reserves a slot immediately. |
+| `limit` | Required positive integer up to 2,147,483,647. One shared slot per stdio connection and stateful session, including setup. Per-request HTTP uses none. |
+| `stdio` | Defaults to enabled. Set false for an HTTP-only application. |
+| `requestLimit`, `streamLimit` | Independent host-wide caps on active calls (default 64) and subscription or GET streams (16). Excess calls are refused without queuing. Cancellation and session deletion remain available. |
+| `maxBytes` | 1 MiB by default, up to 64 MiB. Counts HTTP body bytes or one stdio line excluding LF. Over-limit HTTP returns 413. Over-limit stdio closes the stream. |
+| `pendingLimit`, `pendingBytes` | At most 32 simultaneous HTTP uploads and four times `maxBytes` of unparsed HTTP input by default. Overflow returns 503. Parsed objects, outgoing data and backend memory require separate budgeting. |
 | `create(scope)` | Required synchronous factory returning a fresh SDK v2 `McpServer`. The application controls tools, policy and backend ownership. |
-| `handshakeMs`, `idleMs` | Optional positive integer milliseconds up to 2,147,483,647. Defaults are 10,000 and 300,000. Choose an idle window appropriate for your client. An idle stdio relay can disconnect too. |
+| `handshakeMs`, `idleMs` | Opening and upload deadline (10,000 ms) and default established idle interval (300,000 ms). Positive integer milliseconds up to 2,147,483,647. |
+| `stdioIdleMs`, `httpIdleMs` | Override the idle interval per transport. Set `stdioIdleMs: false` for quiet relays. Active calls defer idle expiry. Stream lifetime is separate from ordinary calls. |
 | `onOpen(scope)`, `onClose(scope)` | Optional synchronous lifecycle hooks. Open indicates admission, which can precede initialization. Release is once per reservation. Also clean up failed setup. |
 | `onError(phase)` | Optional synchronous diagnostic hook receiving `setup`, `transport` or `cleanup`. Keep hooks short and nonthrowing. |
 
-`ClientScope` has a unique `id`, `transport` of `stdio` or `http`, the HTTP `path` or an empty string for stdio, and an `AbortSignal` named `signal`. Release aborts the signal. Track backend work separately until the outcome is known. No call is replayed.
+`ClientScope` has a unique `id`, `transport` of `stdio` or `http`, the HTTP `path` or an empty string for stdio, and an `AbortSignal` named `signal`. Release aborts the signal. Track backend work separately until the outcome is known. No call is replayed. The factory receives a `ServerScope` with `lifetime` of `connection` or `request` and an additional `instanceSignal`. Dispose observers on that signal. A discovery probe may be replaced while the connection remains live. Use `signal` for connection-owned resources. Request IDs and request-lifetime scopes cannot identify returning clients. Open and close hooks apply to persistent reservations only.
 
 | Member | Result and side effects |
 | --- | --- |
-| `host.accept(stream)` | Takes ownership of a Node `Duplex` carrying stdio frames. Returns a boolean. Refused streams are destroyed. A successful return precedes negotiation. |
+| `host.accept(stream, factory?)` | Takes ownership of a Node `Duplex` carrying stdio frames. Returns a boolean. Refused streams are destroyed. An optional factory closure captures a validated binding for this stream before negotiation. |
 | `await host.listenHttp({ token, port, paths, authorize })` | Binds once to `127.0.0.1` and returns the base URL without a path. HTTP stays disabled until called. Binding or invalid settings can reject. |
-| `host.count` | Read-only number of reservations across both transports, independent of operation count. |
-| `host.invalidate()` | Abort current scopes, for example after an account change. The host can accept fresh connections. |
+| `host.httpHandler({ port, ...options })` | Attach once instead of calling `listenHttp`. Pass the actual bound port of a caller-owned IPv4 loopback server. The returned Node request listener handles MCP only. The caller owns upgrades, other routes and shutdown. |
+| `host.count`, `host.activeRequests`, `host.activeStreams` | Read-only persistent reservations, ordinary active requests and long-lived streams. |
+| `host.notifications(path)` | Returns the SDK notifier for an active per-request handler, or undefined. Use `host.notifications('/mcp')?.toolsChanged()` to inform that route’s subscribed clients. Reacquire after invalidation. |
+| `host.invalidate()` | Reject pending HTTP initialization across the change and abort current scopes, for example after an account change. The host can accept fresh connections. |
 | `await host.close()` | Stop admission, close listeners and wait up to three seconds for pending transport cleanup. Handle rejection in the application. |
 
-`HttpOptions.token` is required. Generate a private, unpredictable bearer value such as `randomBytes(32).toString('hex')` from `node:crypto`. Use 32–256 letters, digits or `._~-`. Keep it out of process arguments and logs. Optional `port` defaults to zero for automatic allocation. Optional `paths` defaults to `['/mcp']`. Supply literal paths starting with a slash, using letters, digits, slashes, hyphens and underscores. Optional synchronous `authorize(path)` must return a boolean and can run more than once per request. Recheck permission before executing privileged operations.
+`HttpOptions.token` is required. Generate a private, unpredictable bearer value such as `randomBytes(32).toString('hex')` from `node:crypto`. Use 32–256 ASCII characters. Hex, Base64, Base64url and `._~` are accepted, including up to two trailing padding characters. Keep it out of process arguments and logs. Optional `port` defaults to zero for automatic allocation. Optional `paths` defaults to `['/mcp']`. Supply literal paths starting with a slash, using letters, digits, slashes, hyphens and underscores. Optional synchronous `authorize(path)` must return a boolean and can run more than once per request. Recheck permission before executing privileged operations.
 
-The listener enforces the exact loopback host and port, same-origin when supplied, a 1 MiB body limit, authentication on every request and route-bound 2025-11-25 sessions. See [client guidance](developer-guide.md#choose-a-client-connection) and [the app wiring](../apps/support/server.mjs).
+HTTP stays off until you call a listener method. Set `legacy` to `'stateful'` (default), `'stateless'` or `false`. Set `modern: true` to enable 2026-07-28 per-request HTTP. Existing callers retain the session-only default. Do not disable both in a listener. Authenticate every exchange. The exact numeric host and port are required. With `localhost: true` the same port on localhost is also accepted. A supplied Origin must match an allowed loopback authority. Use `capacityStatus: 503` to override the default 429 response for full admission pools.
+
+~~~js
+// Standalone mixed endpoint for a host created above. Keep token private.
+const base = await host.listenHttp({ token, legacy: 'stateful', modern: true })
+~~~
+
+~~~js
+// Alternative for an application-owned listener already bound to 127.0.0.1.
+const route = host.httpHandler({
+  port: listener.address().port, token, legacy: 'stateless', modern: true,
+  paths: ['/mcp', '/mcp/east']
+})
+listener.on('request', route)
+~~~
+
+See [Tabula’s listener](../apps/tabula/listener.mjs) and [transport tests](../tests/mixed.test.mjs). For strict persistent-client exclusion, disable modern HTTP and require legacy sessions. Use `await host.close()` before detaching an embedded handler. The caller still owns the listener.
+
+### Server ownership
+
+`await claimServerLock(absoluteFile)` uses Node’s built-in SQLite in a trusted private directory. Use Node 24 or a compatible Node 22 runtime with `node:sqlite`. Undefined indicates contention. Other failures throw. Retain the returned object through server exit or use `try/finally` around a protected writer and call `lock.close()`. Never replace the file. The app controls which writers cooperate and how it verifies stale endpoints.
 
 ## checkCatalog and registerCatalog
 
-`checkCatalog(catalog: Catalog, root: string): string[]` validates the manifest and returns sorted unique guide filenames for packaging. Supply an explicit absolute asset directory. Validation checks names, references, URI syntax and presence of nonempty local files. Invalid definitions throw. It checks file metadata without reading the Markdown body.
+`checkCatalog(catalog: Catalog, root?: string): string[]` validates the manifest and returns sorted unique guide filenames for packaging. Supply an explicit absolute asset directory for file-backed guides. Omit it for tools and embedded guides. Validation checks names, references, URI syntax and presence of nonempty local files. Invalid definitions throw. It checks file metadata without reading the Markdown body.
+
+Wrap a tool in `defineTool({ name, description, inputSchema, run })` to infer Zod output after defaults and transforms. See the [strict TypeScript example](../tests/types.mts).
 
 `registerCatalog(server, catalog, root): () => void` validates and registers on an existing SDK server. Save the returned refresh function and call it when the application's permissions change. It toggles existing registrations. The helpers check availability again at dispatch. A privileged application handler must also check immediately before mutation.
 
 | Catalog property | Expected value |
 | --- | --- |
 | `tools` | Required array of `Tool` objects. Supply `name`, `description`, a Zod object `inputSchema` and `run(input, context)` returning an SDK tool result or promise. Optional `outputSchema`, `annotations`, `available()` and `guides` containing guide names. |
-| `guides` and `guideTool` | Optional `Guide` array. Each supplies `name`, `description`, loading criteria in `when`, resource `uri` and a simple `.md` filename in `file`. Optional `available()` gates retrieval. When guides exist supply the tool's public name in `guideTool`. Clients pass `{ name }` to it or read the resource URI. |
+| `guides` and `guideTool` | Optional `Guide` array. Each supplies `name`, `description`, loading criteria in `when`, resource `uri` and exactly one of a flat `.md` filename in `file` or a synchronous `read()` returning Markdown. The application validates embedded assets. Optional `available()` gates retrieval. When guides exist supply the tool's public name in `guideTool`. Clients pass `{ name }` to it or read the resource URI. |
 | `reservedTools` and `reservedUris` | Optional string arrays for names and URIs registered directly with the SDK. Include extensions here for collision detection. |
 
 See [Tabula](../apps/tabula/model.mjs) for permission changes and [Lucerna](../apps/lucerna/model.mjs) for direct viewer registration. The application owns the original SDK server and its instructions, optional prompts and extensions.
@@ -185,8 +216,10 @@ let entry = try ServerRegistration(command: node.path, args: [relay.path])
 let settings = try entry.json(named: "Example")
 ~~~
 
-- `ServerRegistration(command:args:)` takes an absolute executable path and a separate array of arguments. It rejects relative commands and embedded NULs. Read `command` and `args` or call `json(named:)` with a nonempty key for a UTF-8 JSON object as `Data`. The caller chooses where to copy or save it.
-- `try ProfileLock(directory: url)` creates or opens a private, owner-only directory under a trusted parent. It rejects symlinks, insecure modes and competing owners. Retain the lock throughout supervision. Deallocation closes the descriptor.
+- `ServerRegistration(command:args:)` takes an absolute executable path and a separate array of arguments. It rejects relative commands and embedded NULs. Read `command` and `args` or call `json(named:)` with a nonempty key for a UTF-8 JSON object as `Data`. The caller chooses where to copy or save it. Use `clientJSON(named:)` for a complete `mcpServers` object or `toml(named:omitEmptyArgs:)` for a copyable section. Empty arguments are omitted from TOML by default.
+- `try ProfileLock(directory: url)` creates or opens a private, owner-only directory under a trusted parent. It rejects symlinks, insecure modes and competing owners. Retain the lock throughout supervision. Deallocation closes the descriptor. Contention throws `ProfileLock.Failure.occupied`.
+- `try ApplicationInstance(file:namespace:reopen:)` claims a stable private lock file on the main actor. Keep the owner alive. A competing launch requests reopening and returns nil. Other failures throw.
 - `ServerSupervisor()` is main-actor isolated. Observe `state`, optional `pid` and assign `onChange` before starting. States are `stopped`, `starting`, `ready`, `stopping`, `failing` and `failed`. A failed launch transitions to `failed`.
-- `start(executable:arguments:directory:environment:ready:timeout:)` takes two file URLs for executable and working directory, argument strings, an explicit environment dictionary, a 1–4096 byte `Data` readiness marker and an optional deadline in seconds (default 12). The child must emit the exact marker first, reserve stdout for this startup signal and exit on stdin EOF. Starting while owned has no effect.
+- `start(executable:arguments:directory:environment:ready:startup:timeout:)` accepts executable and directory URLs, separate arguments and a restricted environment. Optional `startup` bytes go to private stdin before the starting callback. Supply a 1–4096 byte `ready` marker or report a verified status using `reportReady(generation:)`. Default deadline is 12 seconds. A second start while owned has no effect.
+- `onOutput` receives the launch UUID and arbitrary stdout chunks after any marker. Decode framing in the application. `send(_:generation:)` returns false for stale generations, empty writes or more than 64 KiB queued. A true return indicates admission. Inspect `failure` for configuration, launch, readiness, timeout, pipe or exit information. [Example shell](../apps/support/ExampleShell.swift).
 - `stop()` requests exit through stdin EOF, sends termination after three seconds and escalates after five if the same child still runs. Wait for a terminal state before restarting. The application owns consent, preference persistence, visible controls and restart policy.

@@ -1,20 +1,53 @@
-import { createServer } from 'node:net'
-import { lstatSync, unlinkSync, writeFileSync, rmSync } from 'node:fs'
+import { createServer, createConnection } from 'node:net'
+import { once } from 'node:events'
+import { basename, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { lstatSync, unlinkSync, writeFileSync, rmSync, renameSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { createHost } from 'artificium-server'
+import { claimServerLock, createHost } from 'artificium-server'
 import { create } from './model.mjs'
+import { name } from './app.mjs'
 import { endpoint } from './endpoint.mjs'
 
+process.umask(0o077)
 const path = endpoint()
-if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) unlinkSync(path)
-const host = createHost({ limit: 4, create, onError: phase => console.error('MCP', phase, 'failed') })
+const library = name === 'Lucerna'
+const commands = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
+if (library && (await commands.next()).value !== 'library synthetic') throw Error('Missing startup configuration')
+const lock = library ? undefined : await claimServerLock(resolve('server.lock'))
+if (!library && !lock) throw Error('Workspace server busy')
+if (lock) process.once('exit', () => lock.close())
+
+// A stopped menu can leave a child draining. Never unlink a reachable socket.
+const previous = lstatSync(path, { throwIfNoEntry: false })
+if (previous) {
+  if (!previous.isSocket() || previous.uid !== process.getuid()) throw Error('Unexpected endpoint')
+  const probe = createConnection(path)
+  try {
+    await once(probe, 'connect', { signal: AbortSignal.timeout(1000) })
+    throw Error('Endpoint still owned')
+  } catch (error) {
+    if (error.code !== 'ECONNREFUSED') throw error
+    const now = lstatSync(path)
+    if (!now.isSocket() || now.ino !== previous.ino || now.dev !== previous.dev) throw Error('Endpoint changed')
+    unlinkSync(path)
+  } finally { probe.destroy() }
+}
+
+const host = createHost({ limit: 4, requestLimit: 8, stdioIdleMs: false,
+  create: scope => create({ ...scope, changed: route => host.notifications(route)?.toolsChanged() }),
+  maxBytes: (library ? 1 : 23) * 1024 * 1024, onError: phase => console.error('MCP', phase, 'failed') })
 const listener = createServer(socket => host.accept(socket))
+const http = process.argv.includes('--http') ? {
+  token: randomBytes(32).toString(library ? 'base64' : 'hex'), modern: true, legacy: 'stateful'
+} : undefined
 const config = './http.json'
-rmSync(config, { force: true })
-if (process.argv.includes('--http')) {
-  const token = randomBytes(32).toString('hex')
-  const base = await host.listenHttp({ token })
-  writeFileSync(config, JSON.stringify({ url: base + '/mcp', token }), { mode: 0o600, flag: 'wx' })
+const status = './status.json'
+for (const file of [config, status]) rmSync(file, { force: true })
+const bridge = library ? undefined : await (await import('./listener.mjs')).startListener(host, http)
+if (http) {
+  const base = bridge?.base ?? await host.listenHttp(http)
+  writeFileSync(config, JSON.stringify({ url: base + '/mcp', token: http.token }), { mode: 0o600 })
 }
 
 let stopping = false
@@ -22,11 +55,25 @@ async function stop() {
   if (stopping) return
   stopping = true
   listener.close()
-  rmSync(config, { force: true })
+  bridge?.close()
+  for (const file of [config, status]) rmSync(file, { force: true })
   process.stdin.destroy()
   await host.close()
 }
 
-process.stdin.once('end', stop).resume()
+listener.listen(path)
+await once(listener, 'listening')
 process.once('SIGTERM', stop)
-listener.listen(path, () => process.stdout.write('ready\n'))
+if (library) {
+  process.stdout.write('ready\nlibrary online\n')
+} else {
+  const temp = basename(status) + '.' + process.pid
+  writeFileSync(temp, JSON.stringify({ pid: process.pid, generation: process.env.ARTIFICIUM_LAUNCH,
+    base: bridge.base, peer: bridge.peer }), { flag: 'wx', mode: 0o600 })
+  renameSync(temp, status)
+}
+for await (const command of commands) {
+  if (library && command === 'status') process.stdout.write('clients ' + host.count + '\n')
+  if (library && command === 'replace') { host.invalidate(); process.stdout.write('replaced\n') }
+}
+await stop()

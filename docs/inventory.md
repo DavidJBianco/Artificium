@@ -54,7 +54,7 @@ Both use strict TypeScript, NodeNext, ESM, npm locks and Zod 4.6.7. The followin
 
 **Consequence.** A request ID is useful for cleanup but cannot become a durable principal. Generating a new ID inside Concordium's authorization scope on every HTTP call would break discovery followed by execution. Applying Mysterium's size limit would reject supported media. See [ADR 0002](adr/0002-sdk.md).
 
-**Planned change.** [Decision 5](adr/0004-stateful-http.md) adopts Mysterium's combined client counting model. Concordium would replace its stateless HTTP handler with sessions that retain a client identity and target scope across requests. Its shared GM connection and operation tracking remain independent. The current `createMcpHandler` can serve modern per-request HTTP. [Decision 8](adr/0007-protocol-compatibility.md) restricts the planned session endpoint to MCP 2025-11-25. Review the compatibility loss before migration. The table describes the inspected code.
+**Planned change.** The table describes the inspected code. [Decision 9](adr/0009-mixed-mcp.md) preserves modern per-request HTTP alongside session-based HTTP. [Decision 10](adr/0010-admission.md) retains Mysterium’s combined persistent count and adds independent request admission. Concordium must retain route selection and keep its GM connection and operation tracking independent.
 
 ### Definitions, discovery and delivery
 
@@ -125,9 +125,10 @@ Neither suite here demonstrates cross-product replacement and removal, framework
 | Priority | What Mysterium could retire | What Concordium could retire | Cost, retained ownership and proof |
 | --- | --- | --- | --- |
 | First trial | Inline runtime selection, verification and copy sequence | Most of `installRuntime` | Small duplication. A heavy dependency would erase the gain. Keep pins, cache policy, app assembly and installed checks local. Compare both output trees. |
-| Next candidate | Generic client bookkeeping and parts of close handling | Response-based HTTP accounting and repeated teardown mechanics | Allow for the session migration cost. Prove one client limit across both transports while preserving browser queues and shared GM resources. |
+| Next candidate | Generic client bookkeeping and parts of close handling | Response-based HTTP accounting and repeated teardown mechanics | Prove independent persistent and request limits while preserving browser queues and shared GM resources. |
 | Conditional | Repeated metadata and viewer file checks | Repeated catalog checks and tool/resource projection | Only share validation that both call. Keep extension registration and system selection local. Use v2 in both reference apps. Compare Mysterium’s public behavior before and after its separate upgrade in its own repository. See [Decision 4](adr/0002-sdk.md). |
 | Conditional | Hand-escaped snippets if a shared formatter fits Swift | Duplicate snippet rendering, later file-edit mechanics | A writer has one current customer. Test matching registrations and conflict refusal before moving it. |
+| Next candidate | Application ownership and reopen | Server and configuration lock | [Decision 11](adr/0011-ownership.md) requires separate lifetimes and mixed-version exclusion. Evaluate a common primitive. |
 | Conditional | Generic worker state and process plumbing | Generic child ownership and status transitions | Preserve first launch, authentication, pairing, settings, lock scope and views. Test each existing shell unchanged. |
 | Defer | DMG mount and cleanup boilerplate | Equivalent boilerplate in package and installer jobs | Share a checklist first. Extract functions only after native failures show a stable common sequence. Keep product assertions and signing policy. |
 | Keep local | Host compatibility, Go login, scraping, browser bundling, UI viewers and session protection | Browser module, permission and write checks, workspace, storage, PDFKit and adapter publication | No interchangeable behavior. A shared plugin system would add another contract to maintain. |

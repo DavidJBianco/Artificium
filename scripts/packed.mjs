@@ -17,7 +17,7 @@ export async function pack(component = 'build') {
   const [info] = JSON.parse(npm(['pack', '--pack-destination', out, '--json'], 'packages/' + component))
   assert.equal(info.version, '0.1.0')
   const files = component === 'build' ? ['README.md', 'archive.mjs', 'index.mjs'] :
-    ['index', 'catalog', 'host'].flatMap(module => ['dist/' + module + '.js', 'dist/' + module + '.d.ts'])
+    ['index', 'catalog', 'host', 'ownership'].flatMap(module => ['dist/' + module + '.js', 'dist/' + module + '.d.ts'])
   assert.deepEqual(info.files.map(f => f.path).sort(), ['LICENSE', ...files, 'package.json'].sort())
   const file = join(out, info.filename)
   const hash = createHash('sha256').update(await readFile(file)).digest('hex')
@@ -50,7 +50,7 @@ export async function withPackage(file, check) {
 export async function installServer(id, dir, file) {
   const { copyFile } = await import('node:fs/promises')
   const src = join('apps', id)
-  const files = id === 'lucerna' ? ['reader.mjs'] : ['review.md', 'headless.mjs']
+  const files = id === 'lucerna' ? ['reader.mjs'] : ['review.md', 'headless.mjs', 'listener.mjs']
   for (const name of ['package.json', 'package-lock.json', 'app.mjs', 'model.mjs', ...files]) {
     await copyFile(join(src, name), join(dir, name))
   }

@@ -17,10 +17,19 @@ export interface Tool extends Definition {
   run: (input: Record<string, unknown>, context: ServerContext) => CallToolResult | Promise<CallToolResult>
 }
 
+// The SDK validates inputs and applies Zod transforms before calling run.
+export function defineTool<S extends z.ZodObject>(definition: Omit<Tool, 'inputSchema' | 'run'> & {
+  inputSchema: S
+  run(input: z.output<S>, context: ServerContext): ReturnType<Tool['run']>
+}): Tool {
+  return { ...definition, run: (args, ctx) => definition.run(args as z.output<S>, ctx) }
+}
+
 export interface Guide extends Definition {
   uri: string
   when: string
-  file: string
+  file?: string
+  read?: () => string
 }
 
 export interface Catalog {
@@ -47,7 +56,7 @@ function guidePath(root: string, file: string) {
 }
 
 /** Check the app-owned manifest before registration and during assembly. */
-export function checkCatalog(catalog: Catalog, root: string): string[] {
+export function checkCatalog(catalog: Catalog, root?: string): string[] {
   const { tools, guides = [], guideTool, reservedTools = [], reservedUris = [] } = catalog
   if (guides.length && !guideTool) throw Error('Missing guide tool name')
   unique([...reservedTools, ...tools.map(t => t.name), ...(guideTool ? [guideTool] : [])])
@@ -60,15 +69,16 @@ export function checkCatalog(catalog: Catalog, root: string): string[] {
   }
   for (const guide of guides) {
     if (!URL.canParse(guide.uri) || !guide.description.trim() || !guide.when.trim() ||
-        !statSync(guidePath(root, guide.file)).size) throw Error('Invalid guide')
+        (guide.file !== undefined ? (!root || guide.read !== undefined || !statSync(guidePath(root, guide.file)).size)
+          : typeof guide.read !== 'function')) throw Error('Invalid guide')
   }
-  return [...new Set(guides.map(g => g.file))].sort()
+  return [...new Set(guides.flatMap(g => g.file ? [g.file] : []))].sort()
 }
 
 function available(item: Definition) { return item.available?.() ?? true }
 const denied = () => ({ isError: true, content: [{ type: 'text' as const, text: 'Currently unavailable' }] })
 
-export function registerCatalog(server: McpServer, catalog: Catalog, root: string) {
+export function registerCatalog(server: McpServer, catalog: Catalog, root?: string) {
   checkCatalog(catalog, root)
   const { tools, guides = [], guideTool } = catalog
   const updates: Array<() => void> = []
@@ -85,6 +95,8 @@ export function registerCatalog(server: McpServer, catalog: Catalog, root: strin
   }
   function read(guide: Guide) {
     if (!available(guide)) throw Error('Currently unavailable')
+    if (guide.read) return guide.read()
+    if (!root || !guide.file) throw Error('Missing guide source')
     return readFileSync(guidePath(root, guide.file), 'utf8')
   }
   for (const guide of guides) {

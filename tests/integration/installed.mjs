@@ -65,7 +65,7 @@ async function expectState(app, state, command, visible = true) {
     const owner = execFileSync('ps', ['-p', String(event.pid), '-o', 'ppid=,command='], { encoding: 'utf8' })
     const match = owner.trim().match(/^(\d+)\s+(.+\/MacOS\/node) (.+\/server\.mjs)( --http)?$/)
     assert.ok(match, 'Expected bundled Node and server entry point')
-    assert.equal(Boolean(match[4]), command === 'http')
+    assert.equal(Boolean(match[4]), ['http', 'clients', 'replace'].includes(command))
     assert.equal(Number(match[1]), app.shell.pid)
     assert.equal(await realpath(match[2]), await realpath(actual.command))
     assert.equal(await realpath(match[3]), await realpath(join(app.bundle, 'Contents/Resources/server.mjs')))
@@ -133,6 +133,19 @@ async function quit(app) {
   app.shell = null
 }
 
+async function checkBridge(enabled) {
+  const { base, peer } = JSON.parse(await readFile(join(home, '.artificium-tabula/status.json')))
+  assert.equal((await fetch(base + '/mcp')).status, enabled ? 401 : 404)
+  const ws = new WebSocket(base.replace('http:', 'ws:') + '/workspace', peer)
+  try {
+    await bounded(once(ws, 'open'), 'workspace upgrade')
+    const pong = once(ws, 'message')
+    ws.send('ping')
+    const [message] = await bounded(pong, 'workspace response')
+    assert.equal(message.data, 'pong')
+  } finally { ws.close() }
+}
+
 async function exerciseHttp(app) {
   const { url, token } = JSON.parse(await readFile(join(home, '.artificium-' + app.name.toLowerCase(), 'http.json')))
   assert.equal(new URL(url).hostname, '127.0.0.1')
@@ -146,25 +159,73 @@ async function exerciseHttp(app) {
   assert.ok(transport.sessionId)
   assert.equal(client.getProtocolEra(), 'legacy')
   const stdio = await connect(app)
+  const modern = new Client({ name: 'modern', version: '1' }, { versionNegotiation: { mode: 'auto' } })
+  clients.add(modern)
+  const request = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { authorization: 'Bearer ' + token } }
+  })
+  await bounded(modern.connect(request), 'mixed HTTP discovery')
+  assert.equal(modern.getProtocolEra(), 'modern')
+  assert.equal(request.sessionId, undefined)
+  await Promise.all([read(app, modern), read(app, client), read(app, stdio.client)])
+  await read(app, modern)
+  if (app.name === 'Tabula') await checkBridge(true)
   const call = (c, name, args = {}) => bounded(c.callTool({ name, arguments: args }), name)
   await Promise.all([read(app, client), read(app, client)])
   if (app.name === 'Lucerna') {
+    assert.ok(!(await modern.listTools()).tools.some(t => t.name === 'read_document'))
+    const denied = await call(modern, 'read_document').catch(error => {
+      assert.match(error.message, /not found|unknown|unavailable/i)
+      return { isError: true }
+    })
+    assert.equal(denied.isError, true)
+    assert.equal((await expectState(app, 'ready', 'clients')).setup, 'clients 2')
     const result = await call(client, 'read_document', { advance: 3 })
     assert.equal(result.structuredContent.page, 3)
+    const range = { handle: result._meta.preview, offset: 0, size: 5 }
+    assert.equal((await call(client, 'read_preview', range))._meta.fragment, 'Atlas')
+    assert.ok((await call(stdio.client, 'read_preview', range)).isError)
+    const second = new Client({ name: 'second-reader', version: '1' })
+    clients.add(second)
+    const other = new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: 'Bearer ' + token } }
+    })
+    await second.connect(other)
+    assert.ok((await call(second, 'read_preview', range)).isError)
+    await other.terminateSession()
+    await second.close()
+    clients.delete(second)
     assert.equal((await call(stdio.client, 'read_document')).structuredContent.page, 0)
     const view = await client.readResource({ uri: 'ui://lucerna/reader.html' })
     assert.match(view.contents[0].text, /<details>/)
     assert.equal((await call(client, 'read_document')).structuredContent.page, 3)
+    assert.ok((await call(client, 'read_preview', range)).isError)
   } else {
     const list = async () => (await client.listTools()).tools.map(t => t.name)
     assert.ok(!(await list()).includes('create_note'))
     const guide = await call(stdio.client, 'get_skill', { name: 'review' })
     const resource = await client.readResource({ uri: 'guide://tabula/review' })
     assert.equal(guide.content[0].text, resource.contents[0].text)
+    assert.match((await call(client, 'get_skill', { name: 'editing' })).content[0].text, /access/)
+    const notified = Promise.withResolvers()
+    modern.setNotificationHandler('notifications/tools/list_changed', () => notified.resolve())
+    const sub = await modern.listen({ toolsListChanged: true })
     await call(stdio.client, 'simulate_workspace', { mode: 'edit' })
+    await bounded(notified.promise, 'workspace notification')
+    await sub.close()
     assert.ok((await list()).includes('create_note'))
     await call(client, 'create_note', { text: 'Shared note' })
     assert.match((await call(stdio.client, 'list_notes')).content[0].text, /Shared note/)
+    assert.match((await call(modern, 'list_notes')).content[0].text, /Shared note/)
+    const east = new Client({ name: 'east', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } })
+    clients.add(east)
+    await east.connect(new StreamableHTTPClientTransport(new URL(url + '/east'), {
+      requestInit: { headers: { authorization: 'Bearer ' + token } }
+    }))
+    await read(app, east)
+    assert.ok(!(await east.listTools()).tools.some(t => t.name === 'create_note'))
+    await east.close()
+    clients.delete(east)
     await call(client, 'simulate_workspace', { mode: 'read' })
     assert.ok(!(await list()).includes('create_note'))
     const stale = await call(stdio.client, 'create_note', { text: 'Forbidden' })
@@ -172,17 +233,26 @@ async function exerciseHttp(app) {
     assert.ok(stale.isError)
     assert.doesNotMatch((await call(client, 'list_notes')).content[0].text, /Forbidden/)
   }
+  await modern.close()
+  clients.delete(modern)
   await disconnect(stdio)
   assert.ok((await client.listTools()).tools.some(t => t.name === app.tool))
   await transport.terminateSession()
   await client.close()
   clients.delete(client)
-  console.log(app.name, 'authenticated stateful HTTP and stdio coexistence passed')
+  if (app.name === 'Lucerna') {
+    const old = await connect(app)
+    assert.equal((await expectState(app, 'ready', 'replace')).setup, 'replaced')
+    await disconnect(old)
+    await disconnect(await connect(app))
+  }
+  console.log(app.name, 'both HTTP generations and stdio coexistence passed')
 }
 
 async function exercise(app) {
   await launch(app)
   if (app.name === 'Tabula') {
+    await checkBridge(false)
     const sample = join(home, '.artificium-tabula/sample-client.json')
     const original = '{"Other":{"args":[],"command":"/fixture"}}'
     await writeFile(sample, original)

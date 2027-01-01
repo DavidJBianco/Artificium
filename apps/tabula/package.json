@@ -5,6 +5,7 @@
   "dependencies": {
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
+    "ws": "8.23.4",
     "zod": "4.6.7"
   }
 }
