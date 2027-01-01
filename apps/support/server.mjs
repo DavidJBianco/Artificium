@@ -83,6 +83,7 @@ if (library) {
   renameSync(temp, status)
 }
 for await (const command of commands) {
+  if (!library && process.env.ARTIFICIUM_FIXTURE === '1' && command === 'external-stop') break
   if (library && command === 'status') process.stdout.write('clients ' + host.count + '\n')
   if (library && command === 'replace') { host.invalidate(); process.stdout.write('replaced\n') }
 }

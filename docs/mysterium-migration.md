@@ -4,7 +4,13 @@ The Mysterium project agent owns authorized work on its feature branch. Read its
 
 ## Retest the current trial
 
-Resume the existing feature branch. Preserve all in-progress edits, generated output, untracked tests and private feedback. Isolate rollback checks in scratch storage. Follow the [shared retest checklist](concordium-migration.md#shared-retest-checklist) for all three archives, transport regressions and automatic setup. The initial sequence below remains a parity reference.
+Resume the existing feature branch. Preserve all in-progress edits, generated output, untracked tests and private feedback. Isolate rollback checks in scratch storage. Follow the [shared retest checklist](concordium-migration.md#shared-retest-checklist) for all four archives, transport regressions and automatic setup. The initial sequence below remains a parity reference.
+
+**Priority for this retest.** Compare against the preserved `c42666b` trial. Replace the hand-exported Swift sources and file manifest with the verified build-only `artificium-desktop` archive. Use the installed directory as a SwiftPM path dependency for both Make targets, including the Keychain-substitute menu harness. Check lock integrity, clean offline installation, new scratch caches and installed license coverage. Verify the source dependency stays out of the runtime bundle. Rehearse rollback in isolation.
+
+Keep the existing default escalating supervisor unless there is a product requirement to change it. Verify unexpected clean exit still reports failure without an authorized acknowledgement. Retest the renamed bundle with composed and decomposed Unicode paths, quotes, spaces and empty arguments. Keep the reviewed spelling after verifying executable identity. Check that an existing zero-byte JSON file is preserved. Automatic HTTP remains deferred.
+
+**Regression checks**
 
 - Use the existing viewer and SDK trial as the starting point. Check the 12 persistent slots, 1 MiB input budget, 503 response, retry hint and established relay lifetime. Use a large synthetic PDF reply above the input budget. Compare slow, stalled and healthy readers. Check memory, cancellation, cleanup, viewer fallback, private handles and account replacement. Keep stateful legacy HTTP and modern HTTP rejection.
 - Trial the settings editor in the dashboard with the actual installed stdio command. Keep manual copy and existing registration keys. Avoid exporting the Keychain credential. Leave automatic HTTP unavailable where the client cannot obtain the token independently.

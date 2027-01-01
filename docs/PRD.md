@@ -90,6 +90,8 @@ Use GitHub Releases for JavaScript and TypeScript dependencies. Use verified loc
 
 Use [Swift Package Manager (SwiftPM)](adr/0005-swiftpm.md) to distribute Swift source from the Artificium repository under the same Semantic Versioning tags as the rest of the framework. Provide `ArtificiumDesktop` for shared native behavior. Introduce `ArtificiumUI` separately when reusable SwiftUI views justify it. Portable packages must remain usable without either product.
 
+**Qualification gap.** Direct Git resolution failed on the tested SwiftPM toolchain. The [source archive proposal](adr/0015-swift-source-archive.md) retains SwiftPM and unified versions. The reference apps use it for local trials pending a release decision.
+
 Introduce SwiftPM in Lucerna and Tabula first. Keep each consumer's existing Swift build until the consistency or maintenance benefits justify the integration cost. Adopting Node build tools alone requires no Swift migration.
 
 [Decision 11](adr/0011-ownership.md) separates single-instance management and reopening from server and configuration-writer exclusion. Preserve duplicate launch, stopped-server editing, crash recovery and mixed-version ownership. [Decision 13](adr/0013-lock-compatibility.md) permits compatible product-specific locking primitives.
@@ -140,6 +142,7 @@ At the inventoried revisions, Mysterium declares `@modelcontextprotocol/sdk` v1 
 
 ## Open decisions
 
+- Decide whether to adopt the [build-only Swift source archive](adr/0015-swift-source-archive.md) for release or require proven direct Git resolution before shipping.
 - Verify interoperability and rollback for each proposed lock replacement. Measure each product’s request limits and confirm any restrictions on private workflows before adoption.
 - At the start of each port, confirm or revise its provisional target and select the native CI environment.
 - Evaluate UI toolkits, installer formats, signing, updates and feature parity at each milestone. Document any proposed gaps for review before claiming support.

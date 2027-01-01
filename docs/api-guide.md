@@ -10,7 +10,7 @@ This guide covers the revised, unreleased 0.1.0 draft. Identify the build by sou
 | `artificium-server` | [`createHost(options)`](#createhost) | Serve stdio and optional mixed-generation HTTP with independent connection and request limits. |
 | `artificium-server` | [`defineTool`, `checkCatalog` and `registerCatalog`](#checkcatalog-and-registercatalog) | Validate app-owned definitions, publish tools and guides, refresh availability. |
 | `artificium-clients` | [`clientFile`, `inspectClient`, `applyClient`](#automatic-client-configuration) | Review and edit one registration at a time. |
-| `ArtificiumDesktop` | [`ApplicationInstance`, `ProfileLock`, `ServerRegistration`, `ServerSupervisor`](#artificiumdesktop) | Own a macOS profile, generate client settings and supervise a server. |
+| `artificium-desktop` (SwiftPM product `ArtificiumDesktop`) | [`ApplicationInstance`, `ProfileLock`, `ServerRegistration`, `ServerSupervisor`](#artificiumdesktop) | Own a macOS profile, generate client settings and supervise a server. |
 
 This is the public draft API at this revision. Import from the package root. The apps, test drivers and build scripts are examples and tooling. The synthetic MCP tools `list_documents` and `list_notes` belong to the apps. Interfaces can change after [real-app trials](roadmap.md#delivery-gates).
 
@@ -210,7 +210,7 @@ Wrap a tool in `defineTool({ name, description, inputSchema, run })` to infer Zo
 
 See [Tabula](../apps/tabula/model.mjs) for permission changes and [Lucerna](../apps/lucerna/model.mjs) for direct viewer registration. The application owns the original SDK server and its instructions, optional prompts and extensions.
 
-**Custom guide contracts.** Give a guide an optional unique `id` for lookup, leaving `name` as its resource name and the reference in `Tool.guides`. IDs default to names. Omit `when` for a verbatim resource description. The default tool accepts the ID in `{ name }`. For other contracts set both `guideTool` and `guideContract` as in [Tabula](../apps/tabula/model.mjs).
+**Custom guide contracts.** Give a guide an optional unique `id` for lookup, leaving `name` as its resource name and the reference in `Tool.guides`. IDs default to names. Omit `when` for a verbatim resource description. With `guideContract` and no `when`, `description: ''` is preserved, including for embedded guides without front matter. Whitespace-only values, empty shorthand descriptions and empty tool descriptions still fail validation. The default tool accepts the ID in `{ name }`. For other contracts set both `guideTool` and `guideContract` as in [Tabula](../apps/tabula/model.mjs).
 
 ~~~ts
 guideTool: 'get_skill',
@@ -251,6 +251,10 @@ if (review.state === 'missing' && await userApproved(review)) {
 
 `clientFile(target)` resolves the file without touching disk. Supply absolute trusted directories explicitly. The macOS targets are `{ client: 'codex', home, codexHome? }` for the selected Codex home or `home/.codex/config.toml`, `{ client: 'claude-desktop', home }` for `home/Library/Application Support/Claude/claude_desktop_config.json`, and `{ client: 'claude-code', project }` for an existing trusted project's `.mcp.json`. Pass the intended absolute `CODEX_HOME` override as `codexHome` when set. The package never infers it from the helper environment. Use letters, digits, hyphens and underscores for registration keys and avoid prototype names.
 
+**Exact matching matters.** Use the same executable path spelling for copy and apply. Foundation and Node can return canonically equivalent Unicode with different bytes. Validate the reviewed path against the expected bundled executable, including file identity, before retaining the reviewed spelling. Never normalize unrelated user entries or remove a near match. Match Swift's omitted empty Codex arguments by omitting `args` and its explicit JSON arrays with `args: []`.
+
+An absent JSON file can be created. A pre-existing zero-byte or whitespace-only JSON file fails inspection. Ask the user to inspect and privately back it up. If intentionally empty, initialize it manually with `{}` and check again. Preserve malformed files for recovery. Empty TOML is valid.
+
 Stdio requires an absolute command and preserves omitted versus empty arguments. Claude Code rejects literal environment substitutions. Only offer HTTP for Codex and Claude Code with a reachable authenticated listener and independent token delivery. Use `{ transport: 'http', port: 8123, path: '/mcp', bearerTokenEnvVar: 'EXAMPLE_MCP_TOKEN' }`. The package constructs the loopback URL and writes only a variable reference. Never put a token in arguments, URLs or variable names.
 
 `inspectClient(setup)` returns only `{ file, state, revision }`. Reuse that opaque revision with the same setup for one approved action. The result is a new review and, for changed existing files, a private `backup` path.
@@ -265,7 +269,7 @@ Use a private application recovery directory outside the project and client sett
 
 ## ArtificiumDesktop
 
-Import `ArtificiumDesktop` from the [Swift package](../Package.swift) on macOS. The examples resolve a temporary local tag as part of `npm run build:apps`. There is no public release tag. Keep the following objects alive for their intended ownership periods. See the [native shell](../apps/support/ExampleShell.swift) and [tests](../tests/ArtificiumDesktopTests/DesktopTests.swift).
+Import `ArtificiumDesktop` from the [Swift package](../Package.swift) on macOS. The examples consume the build-only `artificium-desktop` [source archive](developer-guide.md#adopt-swiftpm-from-make) through a SwiftPM path dependency. There is no public release tag. Keep the following objects alive for their intended ownership periods. See the [native shell](../apps/support/ExampleShell.swift) and [tests](../tests/ArtificiumDesktopTests/DesktopTests.swift).
 
 ~~~swift
 import ArtificiumDesktop
@@ -281,6 +285,26 @@ let settings = try entry.json(named: "Example")
 - `try ProfileLock(directory: url)` creates or opens a private, owner-only directory under a trusted parent. It rejects symlinks, insecure modes and competing owners. Retain the lock throughout supervision. Deallocation closes the descriptor. Contention throws `ProfileLock.Failure.occupied`.
 - `try ApplicationInstance(file:namespace:reopen:)` claims a stable private lock file on the main actor. Keep the owner alive. A competing launch requests reopening and returns nil. Other failures throw.
 - `ServerSupervisor()` is main-actor isolated. Observe `state`, optional `pid` and assign `onChange` before starting. States are `stopped`, `starting`, `ready`, `stopping`, `failing` and `failed`. A failed launch transitions to `failed`.
-- `start(executable:arguments:directory:environment:ready:startup:timeout:)` accepts executable and directory URLs, separate arguments and a restricted environment. Optional `startup` bytes go to private stdin before the starting callback. Supply a 1–4096 byte `ready` marker or report a verified status using `reportReady(generation:)`. Default deadline is 12 seconds. A second start while owned has no effect.
+- `start(executable:arguments:directory:environment:ready:startup:timeout:standardError:)` accepts executable and directory URLs, separate arguments and a restricted environment. Optional `startup` bytes go to private stdin before the starting callback. Supply a 1–4096 byte `ready` marker or report a verified status using `reportReady(generation:)`. Default deadline is 12 seconds. A second start while owned has no effect. Child stderr is inherited by default. Pass `standardError: .nullDevice` to discard it or an application-controlled file handle for redacted diagnostics. Keep child diagnostics separate from status messages and drain any pipe.
 - `onOutput` receives the launch UUID and arbitrary stdout chunks after any marker. Decode framing in the application. `send(_:generation:)` returns false for stale generations, empty writes or more than 64 KiB queued. A true return indicates admission. Inspect `failure` for configuration, launch, readiness, timeout, pipe or exit information. [Example shell](../apps/support/ExampleShell.swift).
-- `stop()` requests exit through stdin EOF, sends termination after three seconds and escalates after five if the same child still runs. Wait for a terminal state before restarting. The application owns consent, preference persistence, visible controls and restart policy.
+- `ServerSupervisor()` uses `.escalating`. Its `stop()` closes stdin after pending writes, requests termination after three seconds and forces exit after five if the same child still runs. Wait for a terminal state before restarting. The application owns consent, preference persistence, visible controls and restart policy.
+
+### Cooperative shutdown and external stops
+
+These two options work independently. Use the default supervisor for workers that require bounded termination. For an app that must let outstanding work finish, construct the supervisor on the main actor as follows.
+
+~~~swift
+let owner = ServerSupervisor(shutdown: .cooperative(deadline: 4))
+owner.onShutdownDelay = { generation in
+    showStillStopping(generation)
+}
+owner.confirmsExternalStop = { generation, pid in
+    consumeVerifiedStopReceipt(generation, pid)
+}
+~~~
+
+The application supplies both functions. Keep the supervisor alive and install callbacks before launch. Avoid strong reference cycles.
+
+- **Cooperative shutdown** sends EOF without signals, including after a readiness, timeout or control failure. A positive finite deadline reports a still-running child once through `onShutdownDelay`. The state remains `stopping` or `failing`. Restart, new writes and duplicate stop requests remain blocked until exit. A nonzero exit or signal during a cooperative stop reports failure. A stuck child may require manual intervention. Keep the UI responsive and ownership intact.
+- **External shutdown** consults `confirmsExternalStop` synchronously only when a ready child exits normally with code zero without a local stop. Return true for an independently verified, authorized stop of that exact launch. Otherwise the default is `failed` with `.exited(0)`. A startup exit, signal, nonzero code or prior failure cannot be cleared through this hook. The app owns the evidence, such as a one-use acknowledgement tied to the generation, process and verified app instance. An unverified PID, a stale file or the exit code alone is insufficient. Make evidence available before exit. The final stdout callback may arrive too late.
+- **Recovery** requires checking the actual result of any operation in progress. Neither a clean exit nor a deadline proves a write was committed. Never automatically replay a write. To roll back, restore the prior supervisor wiring and its matching build dependency together.

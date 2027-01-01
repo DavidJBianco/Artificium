@@ -152,3 +152,86 @@ extension DesktopTests {
         server.onChange = nil
     }
 }
+
+extension DesktopTests {
+    @MainActor
+    func testExternalExitRequiresReadyAndCurrentAcknowledgement() async throws {
+        let owner = ServerSupervisor()
+        let dir = FileManager.default.temporaryDirectory
+        var acknowledged: UUID?
+        var checks = 0
+        owner.confirmsExternalStop = { generation, pid in
+            checks += 1
+            XCTAssertEqual(pid, owner.pid)
+            return acknowledged == generation
+        }
+        defer { owner.confirmsExternalStop = nil; owner.onChange = nil }
+        for (index, code) in [0, 0, 7, 0].enumerated() {
+            let finished = expectation(description: "exit")
+            owner.onChange = { if $0 == .failed || $0 == .stopped { finished.fulfill() } }
+            owner.start(executable: URL(fileURLWithPath: "/bin/sh"),
+                        arguments: ["-c", "read command; exit \(code)"], directory: dir,
+                        environment: [:], standardError: .nullDevice)
+            let id = try XCTUnwrap(owner.generation)
+            if index != 3 { owner.reportReady(generation: id) }
+            if index != 1 { acknowledged = id } // A stale acknowledgement cannot cover the next child.
+            XCTAssertTrue(owner.send(Data("stop\n".utf8), generation: id))
+            await fulfillment(of: [finished], timeout: 4)
+            XCTAssertEqual(owner.state, index == 0 ? .stopped : .failed)
+            XCTAssertEqual(owner.failure, index == 0 ? nil : .exited(Int32(code)))
+        }
+        XCTAssertEqual(checks, 2)
+    }
+
+    @MainActor
+    func testCooperativeShutdownKeepsOwnerUntilPendingWriteFinishes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let owner = ServerSupervisor(shutdown: .cooperative(deadline: 0.1))
+        let delayed = expectation(description: "overdue")
+        let finished = expectation(description: "stopped")
+        var delays = [UUID]()
+        owner.onShutdownDelay = { id in delays.append(id); delayed.fulfill() }
+        owner.onChange = { if $0 == .stopped || $0 == .failed { finished.fulfill() } }
+        let shell = URL(fileURLWithPath: "/bin/sh")
+        owner.start(executable: shell,
+                    arguments: ["-c", "read item; /bin/cat >/dev/null; /bin/sleep 5.3; echo \"$item\" > receipt"],
+                    directory: dir, environment: [:], startup: Data("once\n".utf8))
+        let id = try XCTUnwrap(owner.generation)
+        let pid = try XCTUnwrap(owner.pid)
+        owner.reportReady(generation: id)
+        owner.stop()
+        await fulfillment(of: [delayed], timeout: 3)
+        owner.stop()
+        owner.start(executable: shell, arguments: ["-c", "exit 9"], directory: dir, environment: [:])
+        XCTAssertEqual(owner.state, .stopping)
+        XCTAssertEqual(owner.pid, pid)
+        XCTAssertFalse(owner.send(Data([1]), generation: id))
+        await fulfillment(of: [finished], timeout: 10)
+        XCTAssertEqual(delays, [id])
+        XCTAssertEqual(owner.state, .stopped)
+        XCTAssertNil(owner.failure)
+        XCTAssertEqual(try String(contentsOf: dir.appendingPathComponent("receipt"), encoding: .utf8), "once\n")
+    }
+
+    @MainActor
+    func testCooperativeFailureAndInvalidDeadline() async {
+        let dir = FileManager.default.temporaryDirectory
+        let shell = URL(fileURLWithPath: "/bin/sh")
+        for deadline in [0, -1, .infinity, Double.nan] {
+            let owner = ServerSupervisor(shutdown: .cooperative(deadline: deadline))
+            owner.start(executable: shell, arguments: [], directory: dir, environment: [:])
+            XCTAssertEqual(owner.failure, .configuration)
+            XCTAssertNil(owner.pid)
+        }
+        let owner = ServerSupervisor(shutdown: .cooperative(deadline: 4))
+        let done = expectation(description: "failed")
+        owner.onChange = { if $0 == .failed { done.fulfill() } }
+        owner.start(executable: shell, arguments: ["-c", "/bin/cat >/dev/null; exit 8"],
+                    directory: dir, environment: [:])
+        owner.stop()
+        await fulfillment(of: [done], timeout: 3)
+        XCTAssertEqual(owner.failure, .exited(8))
+    }
+}

@@ -562,7 +562,7 @@ for (const mode of ['legacy', pin]) {
     const { registerCatalog, checkCatalog, defineTool } = await import('artificium-server')
     let allowed = true, reads = 0
     const updates = new Set()
-    const guide = { id: 'group.one', name: 'One', uri: 'guide://fixture/one', description: 'Exact text',
+    const guide = { id: 'group.one', name: 'One/SKILL.md', uri: 'guide://fixture/one', description: '',
       available: () => allowed, read() { reads++; return 'One page' } }
     const catalog = {
       tools: [], guides: [guide, { id: 'two', name: 'Two', uri: 'guide://fixture/two', description: 'Two',
@@ -573,6 +573,10 @@ for (const mode of ['legacy', pin]) {
         run: ({ skill }) => ({ content: [], structuredContent: { text: read(skill) } }) })
     }
     assert.throws(() => checkCatalog({ ...catalog, guides: [guide, { ...guide, name: 'x', uri: 'guide://x' }] }))
+    assert.throws(() => checkCatalog({ ...catalog, guideContract: undefined }), /Invalid guide/)
+    for (const override of [{ description: '  ' }, { when: 'Before editing' }, { read: undefined }]) {
+      assert.throws(() => checkCatalog({ ...catalog, guides: [{ ...guide, ...override }] }), /Invalid guide/)
+    }
     const { connect, host } = await setup(t, { limit: 2, create(scope) {
       const server = create(scope)
       const update = registerCatalog(server, catalog)
@@ -587,7 +591,11 @@ for (const mode of ['legacy', pin]) {
       const tool = await listing(client)
       assert.equal(tool.annotations.readOnlyHint, true)
       assert.deepEqual(tool.inputSchema.properties.skill.enum, ['group.one', 'two'])
-      assert.equal((await client.listResources()).resources.find(r => r.uri === guide.uri).description, guide.description)
+      const resources = (await client.listResources()).resources
+      const resource = resources.find(r => r.uri === guide.uri)
+      assert.equal(resource.description, '')
+      assert.equal(resource.name, guide.name)
+      assert.equal(resources.find(r => r.name === 'Two').description, 'Two')
       await call(client)
     }
     assert.equal(reads, 0)

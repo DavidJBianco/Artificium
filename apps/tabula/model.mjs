@@ -20,8 +20,8 @@ export function create({ signal, instanceSignal = signal, path = '/mcp', changed
   const writable = () => state.mode === 'edit'
   const server = new McpServer({ name, version })
   const refresh = registerCatalog(server, {
-    guides: [guide, { name: 'editing', id: 'workspace.edit', available: writable, uri: 'guide://tabula/editing', description: 'Edit notes.',
-      when: 'Before writing a note.', read: () => 'Check current access before editing.' }], guideTool: 'get_skill',
+    guides: [guide, { name: 'editing', id: 'workspace.edit', available: writable, uri: 'guide://tabula/editing', description: '',
+      read: () => 'Check current access before editing.' }], guideTool: 'get_skill',
     guideContract: (ids, read) => defineTool({
       name: 'get_skill', description: 'Read a listed workspace skill.',
       annotations: { readOnlyHint: true }, inputSchema: z.strictObject({ skill: z.enum(ids) }),

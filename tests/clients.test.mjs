@@ -69,7 +69,7 @@ for (const client of ['codex', 'claude-desktop', 'claude-code']) {
 
 test('ambiguous input, unsafe paths, lock contention and invalid transports fail closed', t => {
   const { setup, file, home, change } = fixture(t, 'claude-code')
-  for (const text of ['{"secret":12,"secret":1}', '{"mcpServers":[]}', '{"secret":', Buffer.from([255])]) {
+  for (const text of ['', '  ', '{"secret":12,"secret":1}', '{"mcpServers":[]}', '{"secret":', Buffer.from([255])]) {
     writeFileSync(file, text)
     assert.throws(() => inspectClient(setup), e => !e.message.includes('secret'))
     assert.deepEqual(readFileSync(file), Buffer.from(text))

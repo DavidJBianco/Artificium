@@ -237,6 +237,7 @@ async function exerciseHttp(app) {
     const help = await call(modern, 'get_skill', editing)
     assert.deepEqual(help.structuredContent, editing)
     assert.match(help.content[0].text, /access/)
+    assert.equal((await client.listResources()).resources.find(r => r.uri === 'guide://tabula/editing').description, '')
     assert.equal(help.content[0].text, (await client.readResource({ uri: 'guide://tabula/editing' })).contents[0].text)
     await call(client, 'create_note', { text: 'Shared note' })
     assert.match((await call(stdio.client, 'list_notes')).content[0].text, /Shared note/)
@@ -375,7 +376,19 @@ async function exercise(app) {
     refused(app)
   } finally { await rm(starting, { force: true }) }
   await expectState(app, 'ready')
-  if (app.name === 'Tabula') await checkBridge(false)
+  if (app.name === 'Tabula') {
+    await checkBridge(false)
+    const { pid, generation } = JSON.parse(await readFile(join(profile, 'status.json')))
+    assert.equal(pid, app.pid)
+    await writeFile(join(profile, 'stop.json'), JSON.stringify({ pid, generation }))
+    await expectState(app, 'stopped', 'external-stop')
+    await gone(pid)
+    await expectState(app, 'ready', 'toggle')
+    // An otherwise clean exit with the previous launch's receipt is unexpected.
+    await expectState(app, 'failed', 'external-stop')
+    await gone(app.pid)
+    await expectState(app, 'ready', 'toggle')
+  }
   await exerciseSetup(app, false)
   await assert.rejects(access(join(home, '.artificium-' + app.name.toLowerCase(), 'http.json')), { code: 'ENOENT' })
   const first = await connect(app)

@@ -6,6 +6,12 @@ import Darwin
 @MainActor
 public final class ServerSupervisor {
     public enum State: String { case stopped, starting, ready, stopping, failing, failed }
+    public enum ShutdownPolicy {
+        /// Send EOF, then terminate after three seconds and force exit after five.
+        case escalating
+        /// Send EOF only. Report a slow exit without giving up ownership or allowing restart.
+        case cooperative(deadline: TimeInterval)
+    }
     public enum Failure: Equatable {
         case configuration, launch, timeout, readiness, control
         case exited(Int32), signalled(Int32)
@@ -16,13 +22,21 @@ public final class ServerSupervisor {
     public var pid: Int32? { child?.processIdentifier }
     public var onChange: ((State) -> Void)?
     public var onOutput: ((UUID, Data) -> Void)?
+    /// Consulted only after a ready child exits normally with code zero without a local stop.
+    /// Check an application-owned stop acknowledgement for this generation and PID.
+    public var confirmsExternalStop: ((UUID, Int32) -> Bool)?
+    /// Once per overdue cooperative shutdown. The child still owns its resources.
+    public var onShutdownDelay: ((UUID) -> Void)?
+    private let shutdownPolicy: ShutdownPolicy
     private var child: Process?
     private var input: Pipe?
     private var writes = DispatchQueue(label: "Artificium.control")
     private var queued = 0
     private var marker: Data?
 
-    public init() {}
+    public init(shutdown: ShutdownPolicy = .escalating) {
+        shutdownPolicy = shutdown
+    }
 
     private func change(_ next: State) {
         state = next
@@ -32,9 +46,14 @@ public final class ServerSupervisor {
     /// A nil marker requires an explicit report from an event decoder or status poll.
     public func start(executable: URL, arguments: [String], directory: URL,
                       environment: [String: String], ready: Data? = nil,
-                      startup: Data = Data(), timeout: TimeInterval = 12) {
+                      startup: Data = Data(), timeout: TimeInterval = 12, standardError: FileHandle? = nil) {
         guard child == nil else { return }
         failure = nil
+        if case let .cooperative(deadline) = shutdownPolicy, !deadline.isFinite || deadline <= 0 {
+            failure = .configuration
+            change(.failed)
+            return
+        }
         guard ready.map({ (1...4096).contains($0.count) }) ?? true, startup.count <= 65536,
               timeout.isFinite, timeout > 0 else { failure = .configuration; change(.failed); return }
         let process = Process()
@@ -46,13 +65,20 @@ public final class ServerSupervisor {
         let control = Pipe()
         process.standardInput = control
         process.standardOutput = output
+        if let standardError { process.standardError = standardError }
         let id = UUID()
         process.terminationHandler = { [weak self] finished in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.child === finished else { return }
-                let deliberate = self.state == .stopping
+                let code = finished.terminationStatus
+                let clean = finished.terminationReason == .exit && code == 0
+                var deliberate = self.state == .stopping
+                if deliberate, case .cooperative = self.shutdownPolicy {
+                    deliberate = clean
+                } else if self.state == .ready && clean {
+                    deliberate = self.confirmsExternalStop?(id, finished.processIdentifier) == true
+                }
                 if !deliberate && self.failure == nil {
-                    let code = finished.terminationStatus
                     self.failure = finished.terminationReason == .exit ? .exited(code) : .signalled(code)
                 }
                 self.child = nil
@@ -150,6 +176,14 @@ public final class ServerSupervisor {
         failure = reason
         change(reason == nil ? .stopping : .failing)
         if let handle = input?.fileHandleForWriting { writes.async { try? handle.close() } }
+        if case let .cooperative(deadline) = shutdownPolicy {
+            DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self, weak process] in
+                guard let self, let process, self.child === process, process.isRunning,
+                      let id = self.generation else { return }
+                self.onShutdownDelay?(id)
+            }
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             if self?.child === process && process.isRunning { process.terminate() }
         }

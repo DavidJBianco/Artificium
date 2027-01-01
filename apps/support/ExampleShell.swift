@@ -13,7 +13,7 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var toggle: NSButton!
     private var state = "stopped"
-    private let server = ServerSupervisor()
+    private let server: ServerSupervisor
     private var http: NSButton!
     private var profile: URL!
     private let targets = ["codex", "claude-desktop", "claude-code"]
@@ -31,6 +31,7 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
 
     init(requiresConsent: Bool) {
         self.requiresConsent = requiresConsent
+        server = ServerSupervisor(shutdown: requiresConsent ? .escalating : .cooperative(deadline: 4))
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -63,6 +64,9 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
                 }
             }
             if self.eventBuffer.count > 4096 { self.server.stop() }
+        }
+        server.onShutdownDelay = { [weak self] _ in
+            self?.feedback.stringValue = "Still stopping…"
         }
         server.onChange = { [weak self] state in
             guard let self else { return }
@@ -205,6 +209,17 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         let launch = UUID().uuidString
         env["ARTIFICIUM_LAUNCH"] = launch
         if driven { env["ARTIFICIUM_FIXTURE"] = "1" }
+        if driven && !requiresConsent {
+            // The test driver simulates a trusted CLI receipt bound to this launch.
+            let receipt = profile.appendingPathComponent("stop.json")
+            server.confirmsExternalStop = { [weak self] generation, pid in
+                guard generation == self?.server.generation,
+                      let bytes = try? Data(contentsOf: receipt), bytes.count <= 4096,
+                      let result = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any]
+                else { return false }
+                return result["pid"] as? Int32 == pid && result["generation"] as? String == launch
+            }
+        }
         server.start(executable: node, arguments: args, directory: resources,
                      environment: env, ready: requiresConsent ? Data("ready\n".utf8) : nil,
                      startup: requiresConsent ? Data("library synthetic\n".utf8) : Data())
@@ -233,6 +248,8 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private func drive(_ command: String) {
         switch command {
         case "http": http.performClick(nil); toggle.performClick(nil)
+        case "external-stop":
+            if let id = server.generation { server.send(Data("external-stop\n".utf8), generation: id) }
         case "clients", "replace":
             if let id = server.generation {
                 server.send(Data((command == "clients" ? "status\n" : "replace\n").utf8), generation: id)

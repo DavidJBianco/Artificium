@@ -71,7 +71,10 @@ export function checkCatalog(catalog: Catalog, root?: string): string[] {
     }
   }
   for (const guide of guides) {
-    if (!URL.canParse(guide.uri) || !guide.description.trim() || (guide.when !== undefined && !guide.when.trim()) ||
+    // A custom reader can supply its own loading guidance without changing resource metadata.
+    const verbatimEmpty = catalog.guideContract && guide.description === '' && guide.when === undefined
+    if (!URL.canParse(guide.uri) || (!verbatimEmpty && !guide.description.trim()) ||
+        (guide.when !== undefined && !guide.when.trim()) ||
         (guide.file !== undefined ? (!root || guide.read !== undefined || !statSync(guidePath(root, guide.file)).size)
           : typeof guide.read !== 'function')) throw Error('Invalid guide')
   }

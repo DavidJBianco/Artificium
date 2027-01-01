@@ -1,6 +1,6 @@
 # Artificium roadmap
 
-**Provisional macOS draft.** The [PRD](PRD.md) and linked decision records cover Decisions 1–16. Platform order and portability are settled. The Windows and Linux targets are provisional. The [inventory](inventory.md) covers two pinned consumer revisions. Follow the [reference-first decision](adr/0008-reference-first-draft.md) and [run the draft](developer-guide.md#run-the-pilot) before either consumer trial. Consumer changes and releases require separate authorization.
+**Provisional macOS draft.** The [PRD](PRD.md) and linked decision records cover Decisions 1–18. Platform order and portability are settled. The Windows and Linux targets are provisional. The [inventory](inventory.md) covers two pinned consumer revisions. Follow the [reference-first decision](adr/0008-reference-first-draft.md) and [run the draft](developer-guide.md#run-the-pilot) before either consumer trial. Consumer changes and releases require separate authorization.
 
 ## Maintainer decisions
 
@@ -19,7 +19,7 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 | 4 · Accepted | SDK baseline | Which SDK majors will Artificium support? | [TypeScript MCP SDK v2 only](adr/0002-sdk.md), with optional MCP Apps v2 and no v1 compatibility layer. Keep protocol revision changes separate. |
 | 5 · Extended | Client limits | What counts as one persistent client? | [Original model](adr/0004-stateful-http.md). Decision 10 retains one slot per stdio connection or stateful HTTP session. |
 | 6A · Accepted | Swift distribution | How should apps obtain native code? | [Swift Package Manager](adr/0005-swiftpm.md) with source distribution. |
-| 6B · Accepted | Swift versioning | Where does the package live? | One package in the Artificium repository using the unified SemVer release tags. |
+| 6B · Accepted | Swift versioning | Where does the package live? | One package and unified SemVer tags. Direct Git resolution failed. Decide on the [source archive proposal](adr/0015-swift-source-archive.md) before release. |
 | 6C · Accepted | Swift products | Can apps use behavior with their own views? | Yes. `ArtificiumDesktop` stands alone. Add `ArtificiumUI` when shared SwiftUI controls justify it. |
 | 6D · Accepted | Native adoption | When should the builds change? | Use SwiftPM in Lucerna and Tabula first. Change consumer builds only when shared behavior or maintenance benefits justify the change. |
 | 7A · Accepted | Platform order | Which desktop port follows macOS? | [Windows, then Linux](adr/0006-platform-order.md), prioritizing the expected Windows audience. |
@@ -117,12 +117,16 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 - [x] Extend checked guide reads for custom lookup IDs, schemas, annotations and output. Prove lazy resource parity, refresh and revoked access in Tabula.
 - [x] Verify extensible output schemas with a validating client and exercise validation after a simulated write.
 - [x] Provide a Make-driven SwiftPM adoption fixture and test stop during startup, stale callbacks and owner death overlapping endpoint handoff.
+- [x] Preserve empty custom resource descriptions and test the fallback case with both protocol generations.
+- [x] Exercise a verified external stop, a stale acknowledgement and a cooperative deadline with pending work. Preserve the default shutdown policy.
+- [x] Check Swift copy snippets against the TypeScript editor and package the same pinned Swift sources for both examples.
+- [ ] Retest the revised supervisor, guide parity and build-only Swift package in the consumers. Decide on the distribution amendment before release.
 
 ### 4. Verify two independent adoptions
 
 The Concordium project agent owns the first trial. Follow the [Concordium migration brief](concordium-migration.md) for the sequence, verification and local-only feedback process. Use the [Mysterium brief](mysterium-migration.md) for the independent SDK and viewer trial.
 
-Only after the reference checks pass, trial the dependency in one product at a time. Concordium is the recommended first trial because its staging function is isolated and it can test prior-version upgrades. Separate consumer work requires its own authorization, branches from current `dev`, repository checks and reviews. Keep both products releasable at all times.
+Both products have completed initial local trials. After the reference checks pass, retest each independently against the same package digests. Separate consumer work requires its own authorization, branches from current `dev`, repository checks and reviews. Keep both products releasable at all times.
 
 | Trial | Replace and retain | Evidence before moving on |
 | --- | --- | --- |

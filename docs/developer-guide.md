@@ -4,7 +4,7 @@
 
 Use this guide when building a desktop companion or adopting one part of Artificium in an existing app. A **consumer** is an application that depends on Artificium. Its maintainer can delegate one small integration at a time to a coding agent.
 
-**Availability.** The [API guide](api-guide.md) documents three provisional npm packages and the Swift library. The reference apps exercise them together. Pending [consumer trials](adr/0008-reference-first-draft.md), no interface is stable and no package has been released.
+**Availability.** The [API guide](api-guide.md) documents three provisional JavaScript packages and a build-only Swift source archive. The reference apps exercise them together. Pending [consumer trials](adr/0008-reference-first-draft.md), no interface is stable and no package has been released.
 
 ## Run the pilot
 
@@ -17,7 +17,7 @@ npm ci --prefix apps/tabula --ignore-scripts --no-audit --no-fund
 npm run cache:inputs
 ~~~
 
-Run the portable checks offline. Both commands compile the server and settings packages and their declarations. The test suite uses ephemeral loopback ports. The second command checks all three packed archives in `out/`, exercises clean dependency installation and calls Tabula headlessly. A cache miss here means the setup needs to be repeated with the same npm cache.
+Run the portable checks offline. Both commands compile the server and settings packages and their declarations. The test suite uses ephemeral loopback ports. The second command checks all four packed archives in `out/`, exercises clean dependency installation and calls Tabula headlessly. A cache miss here means the setup needs to be repeated with the same npm cache.
 
 ~~~sh
 npm test
@@ -40,7 +40,7 @@ npm run build:apps
 npm run test:apps
 ~~~
 
-To build one installer use `npm run build:apps -- lucerna` or `npm run build:apps -- tabula`. The [builder](../scripts/build.mjs) puts the reference-only AppKit shell beside each app's entry point in a fresh SwiftPM project. The builder resolves the Swift package from a temporary local Git tag, verifies the version, revision and lock, and builds with automatic resolution disabled. It stages Node using the packed helper and installs the app’s own locked SDK dependencies plus the server and settings archives offline. It signs each app ad hoc and writes the DMG and build record to `out/`. Build both together before running the [installed test](../tests/integration/installed.mjs). A changed package checksum or Git revision requires a rebuild.
+To build one installer use `npm run build:apps -- lucerna` or `npm run build:apps -- tabula`. The [builder](../scripts/build.mjs) puts the reference-only AppKit shell beside each app's entry point in a fresh SwiftPM project. The builder verifies the Swift source archive against the npm lock and the original source files, then builds a SwiftPM path dependency with automatic resolution disabled. It stages Node using the packed helper and installs the app’s own locked SDK dependencies plus the server and settings archives offline. It signs each app ad hoc and writes the DMG and build record to `out/`. Build both together before running the [installed test](../tests/integration/installed.mjs). A changed package checksum or Git revision requires a rebuild.
 
 The installed test opens temporary windows and menu items. It mounts each image read-only, copies the bundle, ejects the image and launches the installed executable under a disposable home. The test drives actual controls over inherited pipes with `--drive-ui`. It writes only synthetic registrations and never requires a user account with an external service. The executable and relay arguments remain separate even when paths include spaces.
 
@@ -53,10 +53,12 @@ Use the [CI workflow](../.github/workflows/pilot.yml) to compare host results. T
 Use the [Lucerna manifest](../apps/lucerna/Package.swift), [Makefile](../apps/lucerna/Makefile) and [builder](../scripts/build.mjs) as one reproducible example. The target is arm64 macOS 15+, Swift tools 5.9 manifests. The local example was exercised with Apple Swift 6.4.4. Record `swift --version` and `xcodebuild -version` on each native runner.
 
 1. Preserve the existing direct `swiftc` command as a rollback target. In a separate temporary SwiftPM executable target include the same entry point, source files, compiler flags and frameworks. Keep assets, helper builds, signing and bundle assembly in Make.
-2. For a local trial export the reviewed Artificium commit with `git archive` into a private directory named `Artificium`. Include the root manifest, Sources, desktop tests and license. In that directory alone create a disposable SHA-1 Git repository and local tag as the builder does. Record the original Artificium revision and the disposable commit separately. No public tag is needed.
-3. Point `ARTIFICIUM_SOURCE` at that disposable repository. Resolve once with isolated SwiftPM cache, security and configuration paths. Require the expected dependency identity, exact version and disposable commit in `Package.resolved`. Keep the trial lock local. On a clean runner recreate the fixture from the same verified source. Use a reviewed immutable source pin and committed lock for release.
-4. Invoke `make -f apps/lucerna/Makefile PROJECT="$project" ISOLATION="$temp" build` from Artificium for the example. In a consumer, copy the build rule into its own Make workflow and pass the same isolated paths as resolution. Use `swift build` with the same options plus `--show-bin-path` to locate the executable. Confirm the lock is unchanged. Avoid linking SwiftPM internals into a separate compiler invocation.
+2. Verify `artificium-desktop-0.1.0.tgz` against the [handoff table](concordium-migration.md#1-establish-parity-and-trial-node-staging) and both `desktopPin` values. In the consumer trial run `npm install --ignore-scripts --save-dev "$trial/artificium-desktop-0.1.0.tgz"` with `trial` pointing to the ignored directory containing the verified archives. Review the lock integrity and perform a clean `npm ci` including development dependencies. Keep the source package out of runtime dependencies and the app bundle. Include the MIT notice.
+3. From the npm project root, `export ARTIFICIUM_SOURCE="$PWD/node_modules/artificium-desktop"`. Use `.package(path: source)` and `.product(name: "ArtificiumDesktop", package: "artificium-desktop")` as in Lucerna. The package identity follows the directory name. Use fresh SwiftPM caches for a moved build. The [local path dependency](https://docs.swift.org/swiftpm/documentation/packagemanagerdocs/addingdependencies/) has no SwiftPM version constraint or remote lock entry. The npm lock and archive digest pin the source. Leave unrelated Swift pins intact.
+4. Invoke `make -f apps/lucerna/Makefile PROJECT="$project" ISOLATION="$temp" build` from Artificium for the example. In a consumer, copy the build rule into its own Make workflow and pass the same isolated paths as resolution. Use `swift build` with the same options plus `--show-bin-path` to locate the executable. Confirm the npm lock is unchanged. Avoid linking SwiftPM internals into a separate compiler invocation.
 5. Exercise menu startup, commands, duplicate launch, child failure and shutdown in both development and installed bundles. To revert, restore the old source imports, original compiler target and dependency files together. Repeat the installed checks without changing the profile.
+
+The [source archive trial](adr/0015-swift-source-archive.md) leaves the release decision open. Avoid passing a Git URL or generating a substitute Git history. Restore the prior lock and source directory together for rollback.
 
 ## Start a task
 
@@ -133,6 +135,8 @@ Start at the first failing command in [Run the pilot](#run-the-pilot). For a pac
 | HTTP 401 or 403 | Use the current launch's credentials, exact numeric loopback host and correct origin. Never disable the checks. |
 | HTTP 400 or 404 | Check the path and protocol version. A session from a prior run, another route or an idle client can expire. Initialize a fresh session and inspect the state of any outstanding write before taking another action. |
 | HTTP 429, capacity 503 or a new relay closes | Inspect `count`, `activeRequests` and `activeStreams` independently. Check idle sessions and pending upload bounds. A client that closes without DELETE can retain its slot until expiry. Do not automatically retry a write. |
+| An empty Claude settings file fails inspection | Back up the file privately. Initialize an intentionally empty file with `{}` and inspect again. Avoid overwriting existing malformed content. |
+| A clean exit reports failure | Check whether the launch reached readiness and a current stop receipt was available. See [external stops](api-guide.md#cooperative-shutdown-and-external-stops). |
 | Disk image remains attached | Close any open files in the disposable mount and eject that image. Confirm detachment before removing the preserved scratch directory. The Applications link on the image points to the system Applications folder. Never install through it during a test. |
 
 When reporting a failure, include the failing phase, host OS and CPU, build Node version, package pin, tested revision, error class and whether cleanup completed. Redact personal paths. Exclude environment dumps, account data, client files and raw MCP payloads.

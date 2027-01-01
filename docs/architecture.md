@@ -92,7 +92,7 @@ This avoids maintaining a registry namespace for two primary consumers. It requi
 
 ### Swift source
 
-[Decision 6](adr/0005-swiftpm.md) selects one source package with a root `Package.swift` in this repository. Expose separately selectable library products backed by separate targets. Apps resolve the Git repository using the same SemVer tag as the GitHub Release, select the products they use and commit their own `Package.resolved`. Review the version and revision together. No Swift registry, precompiled framework or JavaScript archive is needed for this dependency.
+[Decision 6](adr/0005-swiftpm.md) selects one source package with a root `Package.swift` in this repository. Expose separately selectable library products backed by separate targets. Direct resolution of the unified Git tag remains unqualified on the repository's SHA-256 object format. Both example apps trial the [same pinned source archive](adr/0015-swift-source-archive.md) as a build-only dependency. The consumer selects the product through SwiftPM and verifies the package through npm lock integrity. The release route is pending approval.
 
 Use SwiftPM in Lucerna and Tabula first. When shared behavior is ready, exercise the public product from a clean consumer fixture and verify the [Swift package checks](testing.md#swift-package-checks). Each application keeps its native entry point, resources, bundle assembly and signing. Mysterium can receive worker events and Concordium can poll the CLI while sharing child ownership and cleanup. SwiftPM adoption leaves the toolkit choice for Windows and Linux open.
 

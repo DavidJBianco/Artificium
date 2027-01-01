@@ -1,3 +1,6 @@
 # Package inputs and the reference license must have identical bytes on all runners.
 /LICENSE text eol=lf
+/Package.swift text eol=lf
+/Sources/**/*.swift text eol=lf
+/tests/ArtificiumDesktopTests/*.swift text eol=lf
 /packages/** text=auto eol=lf

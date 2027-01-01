@@ -2,6 +2,8 @@
 
 **Accepted for planning · Decisions 6A–6D** · [Native build inventory](../inventory.md#native-build-and-distribution) · [Verification](../testing.md#swift-package-checks)
 
+**Qualification update.** Direct Git resolution failed on the tested SHA-256 repository. See the [source archive proposal](0015-swift-source-archive.md) before attempting a consumer pin. The release route remains open.
+
 ## Context
 
 Both consumers compile Swift directly. Both own child processes and react to exit, but Mysterium consumes events from its worker while Concordium polls status. A shared library can handle process ownership and cleanup without standardizing either application's protocol or presentation. Changing build, test and packaging paths adds maintenance cost before it removes any duplication.
