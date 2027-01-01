@@ -127,9 +127,12 @@ private struct CopyField: View {
                         Text(copied ? "Copied" : "Copy failed").font(.callout)
                     }
                     Button { copied = copy(value) } label: {
-                        Image(systemName: "doc.on.doc").frame(width: 26, height: 26).contentShape(Rectangle())
+                        // The picker tint needs to support white text. Use native label
+                        // contrast for the glyph on the opposite surface in dark mode.
+                        Image(systemName: "doc.on.doc").foregroundStyle(.primary)
+                            .frame(width: 26, height: 26).contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Copy \(title.lowercased())")
                     .help("Copy \(title.lowercased())")
                 }
