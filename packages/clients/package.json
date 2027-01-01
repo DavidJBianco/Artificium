@@ -1,0 +1,17 @@
+{
+  "name": "artificium-clients",
+  "version": "0.1.0",
+  "description": "Reviewed local MCP client configuration",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "import": "./dist/index.js"
+  },
+  "files": ["dist", "LICENSE"],
+  "dependencies": {
+    "@decimalturn/toml-patch": "3.3.6",
+    "jsonc-parser": "3.3.1"
+  }
+}
