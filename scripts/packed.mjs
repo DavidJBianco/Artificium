@@ -14,11 +14,17 @@ export function npm(args, cwd) {
 export async function pack(component = 'build') {
   const out = resolve('out')
   await mkdir(out, { recursive: true })
-  const [info] = JSON.parse(npm(['pack', '--pack-destination', out, '--json'], 'packages/' + component))
-  assert.equal(info.version, '0.1.0')
+  const directory = join('packages', component)
   const files = component === 'build' ? ['README.md', 'archive.mjs', 'index.mjs'] :
     ['index', 'catalog', 'host', 'ownership'].flatMap(module => ['dist/' + module + '.js', 'dist/' + module + '.d.ts'])
-  assert.deepEqual(info.files.map(f => f.path).sort(), ['LICENSE', ...files, 'package.json'].sort())
+  const inputs = ['LICENSE', ...files, 'package.json'].sort()
+  for (const input of inputs) {
+    const path = join(directory, input)
+    assert.ok(!(await readFile(path, 'utf8')).includes('\r'), `Expected LF line endings in ${path}`)
+  }
+  const [info] = JSON.parse(npm(['pack', '--pack-destination', out, '--json'], directory))
+  assert.equal(info.version, '0.1.0')
+  assert.deepEqual(info.files.map(f => f.path).sort(), inputs)
   const file = join(out, info.filename)
   const hash = createHash('sha256').update(await readFile(file)).digest('hex')
   await writeFile(file + '.sha256', hash + '  ' + info.filename + '\n')
