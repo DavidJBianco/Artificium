@@ -13,25 +13,61 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var toggle: NSButton!
     private var state = "stopped"
-    private let server = ServerSupervisor()
+    private let server: ServerSupervisor
     private var http: NSButton!
     private var profile: URL!
-    private let configure: ((URL, ServerRegistration, Bool) throws -> Void)?
+    private let targets = ["codex", "claude-desktop", "claude-code"]
+    private let target = NSPopUpButton()
+    private let transport = NSPopUpButton()
+    private var check: NSButton!
+    private var revision = ""
     private let feedback = NSTextField(labelWithString: "")
     private var install: NSButton!
     private var remove: NSButton!
     private var quitting = false
     private var lock: ProfileLock?
+    private var applicationOwner: ApplicationInstance?
+    private var eventBuffer = Data()
 
-    init(requiresConsent: Bool, configure: ((URL, ServerRegistration, Bool) throws -> Void)? = nil) {
+    init(requiresConsent: Bool) {
         self.requiresConsent = requiresConsent
-        self.configure = configure
+        server = ServerSupervisor(shutdown: requiresConsent ? .escalating : .cooperative(deadline: 4))
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
         profile = URL(fileURLWithPath: home).appendingPathComponent(".artificium-" + name.lowercased())
-        do { lock = try ProfileLock(directory: profile) } catch { exit(2) }
+        do {
+            if requiresConsent {
+                applicationOwner = try ApplicationInstance(file: profile.appendingPathComponent("app.lock"),
+                    namespace: "org.artificium.lucerna.reopen") { [weak self] in
+                        guard let self, self.window != nil else { return }
+                        let hidden = !self.window.isVisible
+                        self.show()
+                        if self.driven && hidden { self.report() }
+                    }
+                guard applicationOwner != nil else { exit(2) }
+            }
+            // Interoperate with the previous reference shell's directory lock.
+            lock = try ProfileLock(directory: profile)
+        } catch ProfileLock.Failure.occupied { exit(2) }
+        catch { exit(3) }
+        server.onOutput = { [weak self] id, chunk in
+            guard let self, id == self.server.generation else { return }
+            self.eventBuffer.append(chunk)
+            while let end = self.eventBuffer.firstIndex(of: 10) {
+                let line = String(decoding: self.eventBuffer[..<end], as: UTF8.self)
+                self.eventBuffer.removeSubrange(...end)
+                if self.driven && (line.hasPrefix("clients ") || line == "replaced") {
+                    self.feedback.stringValue = line
+                    self.report()
+                }
+            }
+            if self.eventBuffer.count > 4096 { self.server.stop() }
+        }
+        server.onShutdownDelay = { [weak self] _ in
+            self?.feedback.stringValue = "Still stopping…"
+        }
         server.onChange = { [weak self] state in
             guard let self else { return }
             self.update(state.rawValue)
@@ -46,7 +82,7 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Quit", action: #selector(quit), keyEquivalent: "q").target = self
         status.menu = menu
 
-        window = NSWindow(contentRect: NSMakeRect(0, 0, requiresConsent ? 440 : 590, 195), styleMask: [.titled, .closable],
+        window = NSWindow(contentRect: NSMakeRect(0, 0, 675, 265), styleMask: [.titled, .closable],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.center()
@@ -58,12 +94,21 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         let stack = NSStackView(views: [explanation, http, toggle])
         stack.orientation = .vertical
         let layout = NSStackView()
-        if configure != nil {
+        do {
+            target.addItems(withTitles: ["Codex", "Claude Desktop", "Claude Code project"])
+            transport.addItems(withTitles: ["stdio", "HTTP"])
+            for popup in [target, transport] {
+                popup.target = self
+                popup.action = #selector(resetSetup)
+            }
+            check = NSButton(title: "Check", target: self, action: #selector(edit))
             install = NSButton(title: "Configure", target: self, action: #selector(edit))
             remove = NSButton(title: "Remove", target: self, action: #selector(edit))
-            let sidebar = NSStackView(views: [NSTextField(labelWithString: "Sample client"), install, remove, feedback])
+            let sidebar = NSStackView(views: [NSTextField(labelWithString: "Sample settings only"),
+                target, transport, check, install, remove, feedback])
             sidebar.orientation = .vertical
-            sidebar.widthAnchor.constraint(equalToConstant: 155).isActive = true
+            sidebar.widthAnchor.constraint(equalToConstant: 205).isActive = true
+            resetSetup()
             layout.addArrangedSubview(sidebar)
             let line = NSBox()
             line.boxType = .separator
@@ -84,11 +129,43 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func resetSetup() {
+        revision = ""
+        install.isEnabled = false
+        remove.isEnabled = false
+        feedback.stringValue = ""
+        let enabled = target.indexOfSelectedItem != 1 && http.state == .on && state == "ready"
+        if !enabled { transport.selectItem(at: 0) }
+        transport.isEnabled = enabled
+    }
+
     @objc private func edit(_ sender: NSButton) {
+        let task = Process()
+        let pipe = Pipe()
+        task.executableURL = node
+        let action = sender === check ? "check" : (sender === remove ? "remove" : "configure")
+        task.arguments = [resources.appendingPathComponent("setup.mjs").path, targets[target.indexOfSelectedItem],
+                          transport.indexOfSelectedItem == 0 ? "stdio" : "http", action, revision,
+                          registration.command, registration.args[0]]
+        task.environment = ["HOME": profile.deletingLastPathComponent().path, "PATH": "/usr/bin:/bin"]
+        task.standardOutput = pipe
+        task.standardInput = FileHandle.nullDevice
         do {
-            try configure?(profile, registration, sender === remove)
-            feedback.stringValue = sender === remove ? "Removed" : "Configured"
-        } catch { feedback.stringValue = "Check settings" }
+            try task.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0,
+                  let result = try JSONSerialization.jsonObject(with: data) as? [String: String],
+                  let version = result["revision"], let status = result["state"]
+            else { throw CocoaError(.fileReadUnknown) }
+            revision = version
+            install.isEnabled = status == "missing" || status == "configured"
+            remove.isEnabled = status == "configured"
+            feedback.stringValue = sender === remove ? "Removed" : status.capitalized
+        } catch {
+            resetSetup()
+            feedback.stringValue = "Check settings"
+        }
         if driven { report() }
     }
 
@@ -114,6 +191,7 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
 
     private func update(_ value: String) {
         state = value
+        resetSetup()
         window.title = name + " — " + value
         toggle.isEnabled = !["starting", "stopping", "failing"].contains(value)
         toggle.title = server.pid == nil ? (requiresConsent ? "Allow and start" : "Start") : "Stop"
@@ -127,8 +205,37 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         env["PATH"] = "/usr/bin:/bin"
         var args = [resources.appendingPathComponent("server.mjs").path]
         if http.state == .on { args.append("--http") }
+        eventBuffer = Data()
+        let launch = UUID().uuidString
+        env["ARTIFICIUM_LAUNCH"] = launch
+        if driven { env["ARTIFICIUM_FIXTURE"] = "1" }
+        if driven && !requiresConsent {
+            // The test driver simulates a trusted CLI receipt bound to this launch.
+            let receipt = profile.appendingPathComponent("stop.json")
+            server.confirmsExternalStop = { [weak self] generation, pid in
+                guard generation == self?.server.generation,
+                      let bytes = try? Data(contentsOf: receipt), bytes.count <= 4096,
+                      let result = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any]
+                else { return false }
+                return result["pid"] as? Int32 == pid && result["generation"] as? String == launch
+            }
+        }
         server.start(executable: node, arguments: args, directory: resources,
-                     environment: env, ready: Data("ready\n".utf8))
+                     environment: env, ready: requiresConsent ? Data("ready\n".utf8) : nil,
+                     startup: requiresConsent ? Data("library synthetic\n".utf8) : Data())
+        if !requiresConsent, let id = server.generation { poll(id, launch: launch) }
+    }
+
+    private func poll(_ id: UUID, launch: String) {
+        guard server.generation == id, server.state == .starting else { return }
+        let file = profile.appendingPathComponent("status.json")
+        if let bytes = try? Data(contentsOf: file), bytes.count <= 4096,
+           let values = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+           values["pid"] as? Int32 == server.pid, values["generation"] as? String == launch {
+            server.reportReady(generation: id)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.poll(id, launch: launch) }
     }
 
     @objc private func quit() {
@@ -141,6 +248,17 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private func drive(_ command: String) {
         switch command {
         case "http": http.performClick(nil); toggle.performClick(nil)
+        case "external-stop":
+            if let id = server.generation { server.send(Data("external-stop\n".utf8), generation: id) }
+        case "clients", "replace":
+            if let id = server.generation {
+                server.send(Data((command == "clients" ? "status\n" : "replace\n").utf8), generation: id)
+            }
+        case "codex", "claude-desktop", "claude-code", "codex-http", "claude-code-http":
+            target.selectItem(at: targets.firstIndex(of: command.replacingOccurrences(of: "-http", with: ""))!)
+            transport.selectItem(at: command.hasSuffix("-http") ? 1 : 0)
+            resetSetup()
+            check.performClick(nil)
         case "configure": install?.performClick(nil)
         case "remove": remove?.performClick(nil)
         case "toggle": toggle.performClick(nil)

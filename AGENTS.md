@@ -1,6 +1,6 @@
 # Artificium agent guide
 
-Artificium is a public, MIT-licensed framework for building independent desktop companions that expose tools, skills and resources to local AI clients through the Model Context Protocol (MCP). Mysterium and Concordium are the first consumers. The test of a good extraction is whether maintaining both products gets easier.
+Artificium is a public, MIT-licensed framework for building independent desktop companions that expose tools, skills and resources to local AI clients through the Model Context Protocol (MCP). Mysterium and Concordium are the first consumers. Evaluate shared behavior by how consistently applications work for users and how easily developers can maintain them.
 
 ## Start each task
 

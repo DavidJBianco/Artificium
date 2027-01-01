@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { installServer, pack, withPackage } from './packed.mjs'
+import { installServer, pack, packDesktop, withPackage } from './packed.mjs'
 import assert from 'node:assert/strict'
+import { verifyRegistrations } from '../tests/integration/registration.mjs'
 import { runtime } from './runtime.mjs'
 
 function run(command, ...args) {
@@ -26,7 +27,7 @@ function plist(name, version) {
 </dict></plist>`
 }
 
-async function assemble(id, temp, stageNode, pin) {
+async function assemble(id, temp, stageNode, pin, desktop) {
   const src = join('apps', id)
   const { name, version, license } = await import('../apps/' + id + '/app.mjs')
   const project = join(temp, 'project')
@@ -34,30 +35,16 @@ async function assemble(id, temp, stageNode, pin) {
   await cp(join(src, 'Package.swift'), join(project, 'Package.swift'))
   await cp(join(src, 'Sources'), join(project, 'Sources'), { recursive: true })
   await cp('apps/support/ExampleShell.swift', join(project, 'Sources/ExampleShell.swift'))
-  // Simulate the release tag only inside the disposable build directory.
-  const fixture = join(temp, 'Artificium')
-  run('git', 'init', '-q', '--object-format=sha1', fixture)
-  for (const item of ['Package.swift', 'Sources', 'tests/ArtificiumDesktopTests', 'LICENSE']) {
-    await cp(item, join(fixture, item), { recursive: true })
-  }
-  run('git', '-C', fixture, 'add', '.')
-  run('git', '-C', fixture, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid',
-    '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Local build fixture')
-  run('git', '-C', fixture, '-c', 'tag.gpgSign=false', 'tag', '0.1.0')
-  process.env.ARTIFICIUM_SOURCE = fixture
+  process.env.ARTIFICIUM_SOURCE = desktop
   const options = ['--package-path', project, '--cache-path', join(temp, 'cache'),
     '--security-path', join(temp, 'security'), '--config-path', join(temp, 'config')]
-  run('swift', 'package', ...options, 'resolve')
-  const lock = join(project, 'Package.resolved')
-  const resolved = await readFile(lock, 'utf8')
-  const { pins } = JSON.parse(resolved)
-  assert.equal(pins.length, 1)
-  assert.equal(pins[0].state.version, '0.1.0')
-  assert.equal(pins[0].state.revision, run('git', '-C', fixture, 'rev-parse', 'HEAD'))
+  // The local Swift package has no remote dependencies. npm ci verified its source pin.
   const args = ['build', ...options, '--disable-automatic-resolution', '-c', 'release']
-  console.log(run('swift', ...args))
+  if (id === 'lucerna') {
+    console.log(run('make', '-f', 'apps/lucerna/Makefile', 'PROJECT=' + project, 'ISOLATION=' + temp, 'build'))
+  } else console.log(run('swift', ...args))
   const bin = run('swift', ...args, '--show-bin-path')
-  assert.equal(await readFile(lock, 'utf8'), resolved)
+  await assert.rejects(readFile(join(project, 'Package.resolved')), { code: 'ENOENT' })
 
   const volume = join(temp, 'volume')
   const app = join(volume, name + '.app')
@@ -74,7 +61,8 @@ async function assemble(id, temp, stageNode, pin) {
   for (const file of ['endpoint.mjs', 'server.mjs', 'relay.mjs']) {
     await cp(join('apps/support', file), join(resources, file))
   }
-  await installServer(id, resources, serverFile)
+  await installServer(id, resources, serverFile, clientsFile)
+  if (id === apps[0]) await verifyRegistrations(temp, desktop, resources)
 
   const icons = join(temp, 'App.iconset')
   await mkdir(icons)
@@ -91,7 +79,7 @@ async function assemble(id, temp, stageNode, pin) {
   run('hdiutil', 'create', '-fs', 'HFS+', '-format', 'UDZO', '-volname', name,
     '-srcfolder', volume, '-ov', dmg)
   const sha256 = createHash('sha256').update(await readFile(dmg)).digest('hex')
-  const evidence = { name, version, pin, serverPin, swift: pins[0].state, sha256, revision: run('git', 'rev-parse', 'HEAD'),
+  const evidence = { name, version, pin, serverPin, clientPin, desktopPin, sha256, revision: run('git', 'rev-parse', 'HEAD'),
     node: runtime.version, licenseSha256, target: 'darwin-arm64',
     buildNode: process.version, host: run('sw_vers', '-productVersion') }
   await writeFile(dmg + '.json', JSON.stringify(evidence, null, 2) + '\n')
@@ -101,6 +89,10 @@ async function assemble(id, temp, stageNode, pin) {
 const apps = process.argv.length === 2 ? ['lucerna', 'tabula'] : process.argv.slice(2)
 if (apps.some(id => !['lucerna', 'tabula'].includes(id))) throw Error('Expected lucerna or tabula')
 const file = await pack()
+const desktopFile = await packDesktop()
+const desktopPin = (await readFile(desktopFile + '.sha256', 'utf8')).trim()
+const clientsFile = await pack('clients')
+const clientPin = (await readFile(clientsFile + '.sha256', 'utf8')).trim()
 const serverFile = await pack('server')
 const serverPin = (await readFile(serverFile + '.sha256', 'utf8')).trim()
 const pin = (await readFile(file + '.sha256', 'utf8')).trim()
@@ -108,7 +100,7 @@ for (const id of apps) {
   console.time(id)
   const temp = await mkdtemp(join(tmpdir(), 'Example build é '))
   try {
-    await withPackage(file, ({ stageNode }) => assemble(id, temp, stageNode, pin))
+    await withPackage(file, desktopFile, ({ stageNode }, desktop) => assemble(id, temp, stageNode, pin, desktop))
   } finally {
     await rm(temp, { recursive: true, force: true })
   }

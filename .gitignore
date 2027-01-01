@@ -8,3 +8,4 @@ node_modules/
 *.dmg
 
 /packages/server/dist/
+/packages/clients/dist/

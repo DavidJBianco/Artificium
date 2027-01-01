@@ -1,31 +1,43 @@
 import { z } from 'zod'
 import { McpServer } from '@modelcontextprotocol/server'
-import { registerCatalog } from 'artificium-server'
+import { defineTool, registerCatalog } from 'artificium-server'
 import { description, name, read, tool, version } from './app.mjs'
 
 // This synthetic peer is shared only by clients of this process.
-const notes = [read()]
-const observers = new Set()
-let mode = 'offline'
-const writable = () => mode === 'edit'
+const workspaces = new Map()
+function workspace(key) {
+  if (!workspaces.has(key)) workspaces.set(key, { notes: [read()], observers: new Set(), mode: 'offline' })
+  return workspaces.get(key)
+}
 const reply = text => ({ content: [{ type: 'text', text }] })
 const text = z.string().trim().min(1).max(512)
 const guide = { name: 'review', uri: 'guide://tabula/review', description: 'Review edits.',
   when: 'Read before changing a note.', file: 'review.md' }
 
-export function create({ signal }) {
+export function create({ signal, instanceSignal = signal, path = '/mcp', changed }) {
+  const state = workspace(path || '/mcp')
+  const { notes, observers } = state
+  const writable = () => state.mode === 'edit'
   const server = new McpServer({ name, version })
   const refresh = registerCatalog(server, {
-    guides: [guide], guideTool: 'get_skill',
+    guides: [guide, { name: 'editing', id: 'workspace.edit', available: writable, uri: 'guide://tabula/editing', description: '',
+      read: () => 'Check current access before editing.' }], guideTool: 'get_skill',
+    guideContract: (ids, read) => defineTool({
+      name: 'get_skill', description: 'Read a listed workspace skill.',
+      annotations: { readOnlyHint: true }, inputSchema: z.strictObject({ skill: z.enum(ids) }),
+      outputSchema: z.strictObject({ skill: z.string() }),
+      run: ({ skill }) => ({ ...reply(read(skill)), structuredContent: { skill } })
+    }),
     tools: [
       { name: tool, description, inputSchema: z.strictObject({}), annotations: { readOnlyHint: true },
         run: () => reply(notes.join('\n')) },
       { name: 'simulate_workspace', description: 'Change this fictional workspace for all test clients.',
         inputSchema: z.strictObject({ mode: z.enum(['offline', 'read', 'edit']) }),
         run: input => {
-          mode = input.mode
+          state.mode = input.mode
           for (const notify of observers) notify()
-          return reply(mode)
+          changed?.(path || '/mcp')
+          return reply(state.mode)
         } },
       { name: 'create_note', description: 'Append a synthetic note.', guides: [guide.name],
         inputSchema: z.strictObject({ text }), available: writable,
@@ -46,6 +58,6 @@ export function create({ signal }) {
     ]
   }, import.meta.dirname)
   observers.add(refresh)
-  signal.addEventListener('abort', () => observers.delete(refresh), { once: true })
+  instanceSignal.addEventListener('abort', () => observers.delete(refresh), { once: true })
   return server
 }

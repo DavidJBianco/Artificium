@@ -13,7 +13,32 @@
 | Reference | Reviewed revision |
 | --- | --- |
 | Concordium `dev` | `32ed4dceeebdd9ef179d102ce476c2207b036e5f` · `0.8.0-alpha.2` |
-| Artificium `dev` | `9cfcf0ca2f69c94fa3914e600c6eef45231b460d65f02399556ea7f714650df1` · provisional `0.1.0` · [reference checks](https://github.com/DavidJBianco/Artificium/actions/runs/53055192309) |
+| Artificium baseline | `9cfcf0c` was the first draft. The [current candidate](#1-establish-parity-and-trial-node-staging) requires a new source pin and verified archives. |
+
+## Retest the current trial
+
+Resume the in-progress migration. Preserve the working tree, including unrelated roadmap changes and any untracked tests. Capture the previous trial and lock in private scratch storage for comparison and rollback. Use the [shared retest checklist](#shared-retest-checklist) and record results in the existing local feedback document. The original first-pass sequence below is a reference for reruns.
+
+**Priority for this retest.** Use the previous `c42666b` trial as the immediate comparison. Focus on the following changes before rerunning the applicable offline and installed checks.
+
+- Retest an embedded primary guide without front matter. Use `description: ''`, omit `when`, preserve the body and verify the empty resource description on both transports and protocol generations. Remove the local fallback only after the fixture and shipping bundle match. Keep adapter selection, fingerprints, prose and authorization in Concordium.
+- Trial the [cooperative supervisor](api-guide.md#cooperative-shutdown-and-external-stops) with a four-second deadline, the existing polling and stable startup codes, and explicit stderr handling. Supply a verified one-use acknowledgement for an authorized CLI stop bound to the current launch. A bare successful exit must remain unexpected. Exercise stop with a pending write, late completion, blocked restart, nonzero and signalled exits, stale acknowledgement and menu quit. Confirm the write completes once. Retain the existing supervisor if reliable acknowledgement or ownership cannot be established. Report the missing evidence.
+- Keep automatic HTTP deferred. Verify copy and apply agree for existing CLI arguments and Unicode paths. A pre-existing zero-byte JSON file must be preserved and manual recovery explained.
+
+**Regression checks**
+
+- Test the [custom guide contract](api-guide.md#checkcatalog-and-registercatalog) against the existing SDK registration. Compare exact IDs, resource names, descriptions, `{ skill }` enum order, annotations, replies, lazy loading and fingerprints. Check adapter change and revocation over both stdio and HTTP generations. Preserve the local version if parity fails.
+- Keep strict input schemas, including empty discovery objects, and test extensible outputs at each nested level with validating clients. Simulate a committed write with an invalid reply and ensure no replay. Keep generated prose, permissions and business rules local.
+- Retain the existing stateless policy and GM bridge. Recheck upload saturation, cancellation, target binding, simultaneous calls, stdio stalls and recovery. Preserve deliberately unlimited ceilings with explicit `false` where applicable. Keep the separate server and configuration-writer lock during setup.
+- Give known startup failures distinct stable child exit codes and verify redacted diagnostics before retrying the Swift supervisor. Preserve the existing menu and sidebar. Compare polling, stop during startup, duplicate launch, restart and owner death. Restore local supervision if the signals are insufficient. Run the companion, menu, module and installed checks below.
+
+## Shared retest checklist
+
+1. Verify the [archive table](#1-establish-parity-and-trial-node-staging), both installer records and the source revision from the handoff. Copy the packages to a **new ignored directory named for the revision**. Avoid stale same-version npm cache entries. Install from that directory, inspect lockfile integrity and compare installed contents with the archives after a clean install. Verify all four archives against `pin`, `serverPin`, `clientPin` and `desktopPin`. For the native trial install `artificium-desktop` as a development dependency and [compile the installed sources through SwiftPM](developer-guide.md#adopt-swiftpm-from-make). Verify the build works without a sibling export or fabricated Git history. Keep the staging and Swift dependencies build-only. The server and optional editor are runtime dependencies. Include both parser licenses. No shared dependency pin or release is required for local trials.
+2. Exercise repeated cancellation, overload with a refused call and recovery on the same connection. Verify HTTP cancellation at upload capacity separately. Check a slow but recovering stdio reader and a stalled peer without additional input. Keep product-specific backend limits and uncertain-write safeguards intact.
+3. Trial [automatic setup](api-guide.md#automatic-client-configuration) in the existing native UI with **synthetic profiles only**. Preserve copy and existing keys, executable, arguments and client scope. Offer Codex, Claude Desktop and an explicitly selected Claude Code project. Default to stdio. Only offer HTTP for Codex and Claude Code with opt-in, reachable authenticated loopback and independent token delivery. Exercise the variable reference with synthetic tokens. Report any credential-delivery gap and leave that choice unavailable in normal use until resolved.
+4. Show the path, key, scope, transport and intended change. Test missing, configured, conflict, separately approved replacement, stale review, malformed input, backup failure and exact removal. Preserve other entries, comments and user edits. Exercise the installed command and verify safe removal after a transport change. Keep client settings and backups out of Git and logs. Never use real AI clients, accounts, live services, personal settings or production signing.
+5. Verify development and installed copies independently. Rehearse rollback per component in scratch storage. Update existing feedback IDs with source revision, digests, commands, evidence, blockers and adopt, narrow or defer recommendations. Report where behavior is more consistent, what duplication remains and why. Leave feedback untracked. Do not commit, push, publish, change Artificium or touch the other product.
 
 ## Local feedback only
 
@@ -57,14 +82,16 @@ npm run package:macos
 npm run test:installer
 ~~~
 
-**Candidate.** Use the already packed archive from `../Artificium/out/` for a disposable trial. These are the reviewed package digests. A matching version alone cannot identify a draft. Verify with `shasum -a 256` before installation. If missing or different, report the discrepancy and obtain a verified candidate from the Artificium agent.
+**Candidate.** The server archive below updates the Node requirement from the completed `aa44a34` trial. Its version is unchanged. Use a fresh directory and refresh the server lock integrity. For a disposable trial use the packed archives in `../Artificium/out/`. Record the source commit from both `.dmg.json` files and verify the package digests against the handoff and those records. Require matching revision and a clean source tree for the Swift trial. A matching version alone cannot identify a draft. Stop the affected trial on a mismatch.
 
 | Archive | SHA-256 |
 | --- | --- |
 | `artificium-build-0.1.0.tgz` | `4071a9d2e9abe52664cc90751fbb21ebc05266d4a98983f610b7817bc4ed6530` |
-| `artificium-server-0.1.0.tgz` | `45d6d8d1ef2aba0639259d783d05945c43942e30826816a9159200df868a9a1b` |
+| `artificium-server-0.1.0.tgz` | `5bb5d06766678c77f5341d5dab9a0329a299597811e61864cd89f6d1d3647ec5` |
+| `artificium-desktop-0.1.0.tgz` | `bb14166be27fddcccad917bd9497d5613d7fe9265c5bda0460bf4293b979b2f4` |
+| `artificium-clients-0.1.0.tgz` | `4eadf73cef85ec41643c86589aa39762c3b1d078484cc12829e75673c33fa49d` |
 
-Copy the verified build archive into ignored `test-output/artificium-trial/` in the trial worktree. Install it there from the Concordium root with `npm install --save-dev ./test-output/artificium-trial/artificium-build-0.1.0.tgz`. Inspect the lock diff and repeat `npm ci`. Keep local archive references and trial locks out of commits. Never depend on a sibling source tree at build or run time.
+Copy the verified archives into an ignored revision-specific trial directory as described above. From Concordium install the build helper with `npm install --save-dev "$trial/artificium-build-0.1.0.tgz"` using that directory for `trial`. Inspect the lock diff and repeat `npm ci`. Keep local archive references and trial locks out of commits. Never depend on a sibling source tree at build or run time.
 
 Replace only the extraction, copy and verification portion of `installRuntime` in `scripts/package-macos.mjs`. Keep Concordium's archive acquisition, cache, digest and version pins. Call [`stageNode`](api-guide.md#stagenode) with the absolute archive path, existing private scratch parent, Darwin arm64 target and destinations `MacOS/node` and `Resources/Node-LICENSE.txt`. Copy the two verified files into the already populated `Contents` tree. Replacing that tree would discard app resources.
 
@@ -81,15 +108,17 @@ Start from the companion, connect a local MCP client through the installed comma
 | Boundary | Trial and acceptance criteria |
 | --- | --- |
 | SDK and capabilities | Trial the verified `artificium-server` archive as a runtime dependency. Verify its exact SDK v2 and Zod peers against the lock. Preserve schemas, annotations, errors, tool names, resource URIs, adapter selection and lazy guide delivery. Test changed permissions and stale calls. Keep direct SDK access where the catalog cannot express a contract. |
-| Supervision and setup | Evaluate [`ArtificiumDesktop`](api-guide.md#artificiumdesktop) using a disposable source fixture at the reviewed revision, as in [the builder](../scripts/build.mjs). Preserve the sidebar, preferences, existing control protocol, registration arguments, safe edits and installed/development differences. Check duplicate owners, deliberate stop, reopen, failure, restart and quit. No shared UI product is available. |
+| Supervision and setup | Evaluate [`ArtificiumDesktop`](api-guide.md#artificiumdesktop) using the verified build-only source archive, as in [the builder](../scripts/build.mjs). Preserve the sidebar, preferences, existing control protocol, registration arguments, safe edits and installed/development differences. Check duplicate owners, deliberate stop, reopen, failure, restart and quit. No shared UI product is available. |
 | Transport and recovery | Preserve the stdio control handshake and target selection in `server/stdio.ts` and `server/local.ts`. Keep bridge pairing, permissions, storage, GM operations and write safeguards in Concordium. Track backend work separately from clients. Report a lost write reply as unknown and inspect before retrying. |
 
-**HTTP compatibility checkpoint.** Concordium currently handles `/mcp`, named targets and GM WebSocket upgrades on one listener in `server/index.ts`. The draft host owns its listener and accepts explicit paths. It cannot simply take over that port. Test this boundary separately. Record any missing integration hook. Preserve the existing handler while blocked.
+**HTTP compatibility checkpoint.** Use `host.httpHandler` on the existing loopback listener with `legacy: "stateless"` and `modern: true`. Preserve `/mcp`, named targets and GM upgrades. Keep HTTP opt-in. Preserve the original handler for rollback. Configure `maxBytes` at 23 MiB and disable established stdio expiry. Measure concurrent usage before accepting any finite ceiling. Keep the validated target in the per-stream factory closure and recheck live scope at dispatch.
 
-Before switching, inventory required clients and test [the session policy](adr/0007-protocol-compatibility.md). Stateful HTTP uses 2025-11-25 and excludes modern-only 2026-07-28 HTTP. Verify loopback, host, origin, bearer, size limits, per-request target checks, isolation across named routes, shared stdio/HTTP capacity, overlapping calls, expiry and reconnect. Keep the GM bridge functional with MCP HTTP disabled. Escalate any loss of supported behavior before accepting it. Never silently add a fallback or weaken validation.
+Before switching, capture the baseline for both protocol generations. Use [Decision 12](adr/0012-transport-selection.md). Neither HTTP generation should require a session ID for this trial. Test pinned, explicitly automatic and default clients simultaneously on default and named routes. Verify loopback, host, origin, bearer, size limits, per-request target checks, isolation across named routes, [separate connection and request limits](adr/0010-admission.md), overlapping calls, expiry and reconnect. Keep the GM bridge functional with MCP HTTP disabled. Escalate any loss of supported behavior before accepting it. Never silently add a fallback or weaken validation.
+
+Retain server and configuration-writer locking until [Decision 11](adr/0011-ownership.md) passes mixed-version contention and rollback checks. The current Swift directory lock cannot replace this coordination.
 
 ## 3. Hand off the trial
 
 Keep working on independent checks when a framework gap blocks one path. Retest fixes against a newly verified pin. Rehearse rollback for each boundary, including the prior compiler commands and handler. Follow Concordium's privacy hooks and staged review policy for any authorized commits.
 
-Before merging an adoption, require approved immutable release pins, a reviewed lock, clean CI without sibling checkouts, matching notices and a verified installed build. Separate live GM/player, actual AI client, first-install and release checks from synthetic evidence. Leave unverified cases open. Report the smallest useful next change and any maintainer decisions. Do not tag, release or change either other project.
+Continue local porting with verified archives. Before releasing a consumer, require approved immutable release pins, a reviewed lock, clean CI without sibling checkouts, matching notices and a verified installed build. Separate live GM/player, actual AI client, first-install and release checks from synthetic evidence. Leave unverified cases open. Report the smallest useful next change and any maintainer decisions. Do not tag, release or change either other project.

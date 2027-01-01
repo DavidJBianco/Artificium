@@ -7,12 +7,13 @@
   ],
   "scripts": {
     "cache:inputs": "node scripts/provision.mjs",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "test": "npm run build && tsc --noEmit --strict --module NodeNext --target ES2022 --types node tests/types.mts && node --test tests/*.test.mjs",
     "test:packed": "npm run build && node scripts/packed.mjs",
+    "verify:macos": "npm test && npm run test:packed && npm run test:runtime && swift test && npm run build:apps && npm run test:apps",
     "test:runtime": "node scripts/runtime.mjs",
     "build:apps": "npm run build && node scripts/build.mjs",
     "test:apps": "node tests/integration/installed.mjs",
-    "build": "tsc -p packages/server"
+    "build": "tsc -p packages/server && tsc -p packages/clients"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",

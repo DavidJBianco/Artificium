@@ -1,6 +1,8 @@
 # ADR 0007 — Select MCP protocol revisions by transport
 
-**Accepted for planning · Decision 8** · [SDK choice](0002-sdk.md) · [Client limits](0004-stateful-http.md) · [Protocol checks](../testing.md#protocol-and-discovery)
+**Superseded · Decision 8.** [Decision 9](0009-mixed-mcp.md) replaces the initial wire policy below. [Decision 10](0010-admission.md) defines admission.
+
+The following records the original decision for the first draft.
 
 ## Context
 
