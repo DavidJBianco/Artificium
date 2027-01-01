@@ -19,6 +19,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-15]
         node: [22, 24]
+        include:
+          # Keep testing the server's minimum alongside the latest 22.x and 24.x.
+          - os: ubuntu-latest
+            node: '22.13.0'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:

@@ -4,7 +4,27 @@
 
 Use this guide when building a desktop companion or adopting one part of Artificium in an existing app. A **consumer** is an application that depends on Artificium. Its maintainer can delegate one small integration at a time to a coding agent.
 
-**Availability.** The [API guide](api-guide.md) documents three provisional JavaScript packages and a build-only Swift source archive. The reference apps exercise them together. Both [local consumer trials](roadmap.md#4-verify-two-independent-adoptions) passed. Interfaces remain provisional and no package has been released.
+**Availability.** The [four packages](../README.md#choose-packages) share a version and have provisional interfaces. The reference apps exercise all four. Both [local consumer trials](roadmap.md#4-verify-two-independent-adoptions) passed.
+
+## Install the packages
+
+For a local trial, [run the pilot](#run-the-pilot) through `npm run test:packed` and use the verified archives in `out/`. For an approved release, choose the exact tag on [GitHub Releases](https://github.com/DavidJBianco/Artificium/releases). Use the download URLs of its four named package assets. GitHub’s automatic source snapshots lack the compiled JavaScript.
+
+Set `source` to an absolute directory containing the verified archives or to the version-specific GitHub download directory ending in `/releases/download/<tag>`. Set `version` to the package version without a tag prefix. In the consuming project, select only the dependencies you need. This example adopts all four.
+
+~~~sh
+version=0.1.0
+npm install --ignore-scripts --save-dev \
+  "${source:?Set source first}/artificium-build-$version.tgz" \
+  "$source/artificium-desktop-$version.tgz"
+npm install --ignore-scripts \
+  "$source/artificium-server-$version.tgz" \
+  "$source/artificium-clients-$version.tgz" \
+  --save-exact @modelcontextprotocol/node@2.1.2 @modelcontextprotocol/server@2.4.0 zod@4.6.7
+npm ci --ignore-scripts
+~~~
+
+Use Node 24 or Node 22.13.0 and later in the 22.x line. The [server manifest](../packages/server/package.json) specifies the engine range and exact SDK and Zod peers. Compile the [Swift source dependency](#adopt-swiftpm-from-make) during the build. Keep both development packages out of the runtime bundle and include required licenses. Compare each tarball’s SHA-256 with the approved handoff and its SHA-512 with the npm lock integrity value. Keep local trial paths out of Git. Commit approved version-specific URLs with the lockfile. Roll back the manifest, lock, native wiring and application changes together.
 
 ## Run the pilot
 
@@ -93,7 +113,7 @@ The first reference apps illustrate two startup paths. Lucerna waits for synthet
 3. Validate arguments, check current scope and authorize each call. A cached tool listing grants no access. For a guide, advertise the summary and return the full Markdown only when requested. Verify a normal read works without fetching the guide.
 4. On disconnect, release only that client's resources. If a write loses its reply after dispatch, report the outcome as unknown and inspect state before deciding how to recover. Never replay it automatically.
 
-**Revised 0.1.0 draft.** Use [transport selection](adr/0012-transport-selection.md) and [the host options](api-guide.md#createhost) to preserve existing behavior. Stdio and session HTTP each occupy persistent slots. Per-request HTTP has no persistent client identity. Calls compete for a separate request budget. Multiple requests can share a session. Check permissions for each call.
+**0.1.0 transport policy.** Use [transport selection](adr/0012-transport-selection.md) and [the host options](api-guide.md#createhost) to preserve existing behavior. Stdio and session HTTP each occupy persistent slots. Per-request HTTP has no persistent client identity. Calls compete for a separate request budget. Multiple requests can share a session. Check permissions for each call.
 
 ## Choose a client connection
 

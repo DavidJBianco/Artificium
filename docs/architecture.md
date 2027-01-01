@@ -2,7 +2,7 @@
 
 [Inventory](inventory.md) · [Plan and open decisions](roadmap.md) · [Testing](testing.md)
 
-**Status — provisional macOS draft.** The [PRD](PRD.md) and [first pilot decision](adr/0001-runtime-staging.md) establish the requirements, reference applications, focused packages, unified versioning and distribution channel. [Decision 4](adr/0002-sdk.md) sets the SDK baseline and [Decision 6](adr/0005-swiftpm.md) sets the macOS package boundary. [Mixed MCP](adr/0009-mixed-mcp.md), [admission](adr/0010-admission.md) and [ownership](adr/0011-ownership.md) guide this draft. See [transport selection](adr/0012-transport-selection.md), [lock compatibility](adr/0013-lock-compatibility.md) and [maintenance criteria](adr/0014-maintenance.md). See the [API guide](api-guide.md) for the implemented build, SDK and Swift interfaces. These remain provisional pending [real-product trials](adr/0008-reference-first-draft.md). No release has shipped.
+**Status — provisional macOS draft.** The [PRD](PRD.md) and [first pilot decision](adr/0001-runtime-staging.md) establish the requirements, reference applications, focused packages, unified versioning and distribution channel. [Decision 4](adr/0002-sdk.md) sets the SDK baseline and [Decision 6](adr/0005-swiftpm.md) sets the macOS package boundary. [Mixed MCP](adr/0009-mixed-mcp.md), [admission](adr/0010-admission.md) and [ownership](adr/0011-ownership.md) guide this draft. See [transport selection](adr/0012-transport-selection.md), [lock compatibility](adr/0013-lock-compatibility.md) and [maintenance criteria](adr/0014-maintenance.md). See the [API guide](api-guide.md) for the implemented build, SDK and Swift interfaces. Both [local consumer trials](roadmap.md#4-verify-two-independent-adoptions) passed using all four packages. The API remains provisional.
 
 ## What gets installed
 
@@ -40,7 +40,7 @@ Use Node 24 for development and npm workspaces for local builds. Start with a ro
 | `scripts/` and `.github/workflows/` | Reproducible local commands and CI entry points. |
 | `docs/` | Requirements, inventory, decision records and verification plans. |
 
-Keep the shipped runtime pin independent of the development Node version. Use workspace links only for development. Qualify each app outside the workspace with just its declared inputs and packed dependencies. Add the root `Package.swift` when the first shared native library exists. Avoid empty placeholder packages and extra build orchestration.
+Keep the shipped runtime pin independent of the development Node version. Use workspace links only for development. Qualify each app outside the workspace with just its declared inputs and packed dependencies. The root `Package.swift` defines the library shipped in `artificium-desktop`. Avoid empty placeholder packages and extra build orchestration.
 
 ## Reference applications
 
@@ -78,9 +78,11 @@ Share synthetic data, simulators, local test clients and installer drivers. Keep
 | Optional macOS views | Add `ArtificiumUI` only when there is a useful shared SwiftUI component. | Views may depend on `ArtificiumDesktop`. Desktop behavior and the server remain usable without shared views. |
 | Verification | Synthetic packages, local clients and failure fixtures in Artificium. | Consumer-specific integration suites stay in their own repositories. |
 
-**Accepted in 2A and 2B.** Introduce focused packages incrementally. Begin with build tooling and separate any future production server helpers from it. Assign every package in a framework release the same SemVer version. Consumers choose their subset and upgrade schedule independently. Portable checks require no Xcode. Retain both consumers’ direct `swiftc` builds until the [native adoption criteria](adr/0005-swiftpm.md) are met.
+**Accepted in 2A and 2B.** Keep the two development dependencies (`artificium-build` and `artificium-desktop`) separate from the runtime packages (`artificium-server` and `artificium-clients`). Assign every package in a framework release the same SemVer version. Consumers choose their subset and upgrade schedule independently. Portable checks require no Xcode. Both local trials used [SwiftPM](adr/0005-swiftpm.md) with the build-only source archive.
 
 ## Package distribution
+
+[Installation](developer-guide.md#install-the-packages) uses four versioned tarballs with four SHA-256 sidecars. A published asset URL must keep identifying the same bytes so existing lockfiles and rollbacks keep working. Enable GitHub release immutability, verify the complete draft before publication and issue a new version for any later asset correction.
 
 ### JavaScript and TypeScript archives
 

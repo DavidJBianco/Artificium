@@ -82,12 +82,12 @@ npm run package:macos
 npm run test:installer
 ~~~
 
-**Candidate.** For a disposable trial use the packed archives in `../Artificium/out/`. Record the source commit from both `.dmg.json` files and verify the package digests against the handoff and those records. Require matching revision and a clean source tree for the Swift trial. A matching version alone cannot identify a draft. Stop the affected trial on a mismatch.
+**Candidate.** The server archive below updates the Node requirement from the completed `aa44a34` trial. Its version is unchanged. Use a fresh directory and refresh the server lock integrity. For a disposable trial use the packed archives in `../Artificium/out/`. Record the source commit from both `.dmg.json` files and verify the package digests against the handoff and those records. Require matching revision and a clean source tree for the Swift trial. A matching version alone cannot identify a draft. Stop the affected trial on a mismatch.
 
 | Archive | SHA-256 |
 | --- | --- |
 | `artificium-build-0.1.0.tgz` | `4071a9d2e9abe52664cc90751fbb21ebc05266d4a98983f610b7817bc4ed6530` |
-| `artificium-server-0.1.0.tgz` | `497d825f3c6230bbb000754ed7750e3eaf8aca77fc814f5e3ea122034cd5b6b7` |
+| `artificium-server-0.1.0.tgz` | `5bb5d06766678c77f5341d5dab9a0329a299597811e61864cd89f6d1d3647ec5` |
 | `artificium-desktop-0.1.0.tgz` | `bb14166be27fddcccad917bd9497d5613d7fe9265c5bda0460bf4293b979b2f4` |
 | `artificium-clients-0.1.0.tgz` | `4eadf73cef85ec41643c86589aa39762c3b1d078484cc12829e75673c33fa49d` |
 

@@ -1,8 +1,8 @@
 # Artificium API guide
 
-**Provisional macOS draft 0.1.0** · [Setup](developer-guide.md#run-the-pilot) · [Troubleshooting](developer-guide.md#troubleshooting) · [Package manifest](../packages/build/package.json)
+**Provisional macOS API · 0.1.0** · [Setup](developer-guide.md#run-the-pilot) · [Troubleshooting](developer-guide.md#troubleshooting) · [Four packages](../README.md#choose-packages)
 
-This guide covers the revised, unreleased 0.1.0 draft. Identify the build by source revision and archive digest. Earlier 0.1.0 archives lack the mixed host and ownership additions.
+Follow the [installation guide](developer-guide.md#install-the-packages) for the four archives. Identify development builds by revision and digest. Earlier 0.1.0 trials used different archives.
 
 | Package | Named export | Use it to |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ This guide covers the revised, unreleased 0.1.0 draft. Identify the build by sou
 | `artificium-clients` | [`clientFile`, `inspectClient`, `applyClient`](#automatic-client-configuration) | Review and edit one registration at a time. |
 | `artificium-desktop` (SwiftPM product `ArtificiumDesktop`) | [`ApplicationInstance`, `ProfileLock`, `ServerRegistration`, `ServerSupervisor`](#artificiumdesktop) | Own a macOS profile, generate client settings and supervise a server. |
 
-This is the public draft API at this revision. Import from the package root. The apps, test drivers and build scripts are examples and tooling. The synthetic MCP tools `list_documents` and `list_notes` belong to the apps. Interfaces can change after [real-app trials](roadmap.md#delivery-gates).
+This is the public draft API at this revision. Import from the package root. The apps, test drivers and build scripts are examples and tooling. The synthetic MCP tools `list_documents` and `list_notes` belong to the apps. Both [local consumer trials](roadmap.md#4-verify-two-independent-adoptions) passed.
 
 ## stageNode
 
@@ -109,7 +109,7 @@ Expect `MacOS/node` and `Resources/Node-LICENSE` on separate lines. The script r
 
 Install the local `out/artificium-server-0.1.0.tgz` from [the packed build](developer-guide.md#run-the-pilot) alongside the [exact SDK and Zod peers](../packages/server/package.json). The package ships JavaScript and TypeScript declarations. Import named functions directly. See [Tabula's dependency lock](../apps/tabula/package-lock.json) and [headless entry point](../apps/tabula/headless.mjs).
 
-This complete example runs under Node 22 or 24 as an ESM file in the workspace after `npm run build`. Connect to it as a stdio subprocess. Only MCP messages belong on stdout.
+This complete example runs under Node 22.13.0 or later in the 22.x line, or Node 24, as an ESM file in the workspace after `npm run build`. Connect to it as a stdio subprocess. Only MCP messages belong on stdout.
 
 ~~~js
 import { Duplex } from 'node:stream'
@@ -192,7 +192,7 @@ See [Tabula’s listener](../apps/tabula/listener.mjs) and [transport tests](../
 
 ### Server ownership
 
-`await claimServerLock(absoluteFile)` uses Node’s built-in SQLite in a trusted private directory. Use Node 24 or a compatible Node 22 runtime with `node:sqlite`. Undefined indicates contention. Other failures throw. Retain the returned object through server exit or use `try/finally` around a protected writer and call `lock.close()`. Never replace the file. The app controls which writers cooperate and how it verifies stale endpoints.
+`await claimServerLock(absoluteFile)` uses Node’s built-in SQLite in a trusted private directory. The server requires `^22.13.0 || >=23.4.0` for [SQLite without an experimental flag](https://nodejs.org/api/sqlite.html). CI covers the minimum and current 22.x and 24.x versions. Undefined indicates contention. Other failures throw. Retain the returned object through server exit or use `try/finally` around a protected writer and call `lock.close()`. Never replace the file. The app controls which writers cooperate and how it verifies stale endpoints.
 
 ## checkCatalog and registerCatalog
 
@@ -269,7 +269,7 @@ Use a private application recovery directory outside the project and client sett
 
 ## ArtificiumDesktop
 
-Import `ArtificiumDesktop` from the [Swift package](../Package.swift) on macOS. The examples consume the build-only `artificium-desktop` [source archive](developer-guide.md#adopt-swiftpm-from-make) through a SwiftPM path dependency. There is no public release tag. Keep the following objects alive for their intended ownership periods. See the [native shell](../apps/support/ExampleShell.swift) and [tests](../tests/ArtificiumDesktopTests/DesktopTests.swift).
+Import `ArtificiumDesktop` from the [Swift package](../Package.swift) on macOS. The examples consume the build-only `artificium-desktop` [source archive](developer-guide.md#adopt-swiftpm-from-make) through a SwiftPM path dependency. Keep the following objects alive for their intended ownership periods. See the [native shell](../apps/support/ExampleShell.swift) and [tests](../tests/ArtificiumDesktopTests/DesktopTests.swift).
 
 ~~~swift
 import ArtificiumDesktop
