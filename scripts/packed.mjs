@@ -1,14 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
-export function npm(args, cwd) {
+export function npm(args, cwd, stderr = 'inherit') {
   return execFileSync(process.execPath, [process.env.npm_execpath, ...args,
-    '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, encoding: 'utf8' })
+    '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', stderr] })
 }
 
 export async function pack(component = 'build') {
@@ -21,9 +21,26 @@ export async function pack(component = 'build') {
 const swiftInputs = ['LICENSE', 'Package.swift', 'Sources/ArtificiumDesktop/Registration.swift',
   'Sources/ArtificiumDesktop/ServerSupervisor.swift', 'tests/ArtificiumDesktopTests/DesktopTests.swift']
 
-// Trial a source-only build dependency. SwiftPM sees an ordinary local package.
-// Keep the file list explicit so npm never packs the surrounding workspace.
-export async function packDesktop() {
+// Discover omissions independently of the reviewed list. Never automatically ship new files.
+async function swiftFiles(root, directory) {
+  const files = []
+  for (const entry of await readdir(join(root, directory), { withFileTypes: true })) {
+    const path = directory + '/' + entry.name
+    assert.ok(!entry.isSymbolicLink(), 'Unexpected link in Swift inputs: ' + path)
+    if (entry.isDirectory()) files.push(...await swiftFiles(root, path))
+    else if (entry.name.endsWith('.swift')) files.push(path)
+  }
+  return files
+}
+
+export async function checkDesktopInputs(root = '.') {
+  const files = [...await swiftFiles(root, 'Sources'), ...await swiftFiles(root, 'tests/ArtificiumDesktopTests')]
+  assert.deepEqual(files.sort(), swiftInputs.filter(path => path.includes('/')).sort(),
+    'Review new or removed Swift sources and tests before updating swiftInputs')
+}
+
+export async function packDesktop(out) {
+  await checkDesktopInputs()
   const dir = await mkdtemp(join(tmpdir(), 'Desktop source '))
   try {
     for (const file of swiftInputs) {
@@ -34,12 +51,11 @@ export async function packDesktop() {
     await writeFile(join(dir, 'package.json'), JSON.stringify({
       name: 'artificium-desktop', version, license: 'MIT', description: 'SwiftPM sources for ArtificiumDesktop'
     }, null, 2) + '\n')
-    return await packFiles(dir, [...swiftInputs, 'package.json'].sort())
+    return await packFiles(dir, [...swiftInputs, 'package.json'].sort(), out)
   } finally { await rm(dir, { recursive: true, force: true }) }
 }
 
-async function packFiles(directory, inputs) {
-  const out = resolve('out')
+async function packFiles(directory, inputs, out = resolve('out')) {
   await mkdir(out, { recursive: true })
   for (const input of inputs) {
     const path = join(directory, input)
@@ -53,6 +69,31 @@ async function packFiles(directory, inputs) {
   await writeFile(file + '.sha256', hash + '  ' + info.filename + '\n')
   console.log(info.filename, hash)
   return file
+}
+
+async function verifyDesktopArchive(file) {
+  const dir = await mkdtemp(join(tmpdir(), 'Desktop integrity '))
+  try {
+    const rebuilt = await packDesktop(dir)
+    const bytes = await readFile(file)
+    assert.deepEqual(await readFile(rebuilt), bytes, 'Independent Swift archives differ')
+    await writeFile(join(dir, 'package.json'), '{"private":true}')
+    npm(['install', '--save-dev', './' + basename(rebuilt)], dir)
+    const lock = await readFile(join(dir, 'package-lock.json'))
+    const pin = JSON.parse(lock).packages['node_modules/artificium-desktop']
+    assert.equal(pin.integrity, 'sha512-' + createHash('sha512').update(bytes).digest('base64'))
+
+    // Change only the gzip timestamp. The tarball still unpacks, but its digest differs.
+    // An empty cache forces npm to read the actual file for this negative control.
+    bytes[4] ^= 1
+    await writeFile(rebuilt, bytes)
+    const ci = ['ci', '--cache', join(dir, 'empty-cache')]
+    assert.throws(() => npm(ci, dir, 'pipe'), error => /\bEINTEGRITY\b/.test(error.stderr))
+    await copyFile(file, rebuilt)
+    npm(ci, dir)
+    assert.deepEqual(await readFile(join(dir, 'package-lock.json')), lock)
+    console.log('Swift archive reproduced, altered bytes rejected and original restored')
+  } finally { await rm(dir, { recursive: true, force: true }) }
 }
 
 export async function withPackage(file, desktopFile, check) {
@@ -99,7 +140,9 @@ export async function installServer(id, dir, file, clientsFile) {
 }
 
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  await withPackage(await pack(), await packDesktop())
+  const desktop = await packDesktop()
+  await verifyDesktopArchive(desktop)
+  await withPackage(await pack(), desktop)
   const file = await pack('server')
   const clientsFile = await pack('clients')
   for (const id of ['lucerna', 'tabula']) {

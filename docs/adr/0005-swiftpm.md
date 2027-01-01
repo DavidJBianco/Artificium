@@ -2,7 +2,7 @@
 
 **Accepted for planning · Decisions 6A–6D** · [Native build inventory](../inventory.md#native-build-and-distribution) · [Verification](../testing.md#swift-package-checks)
 
-**Qualification update.** Direct Git resolution failed on the tested SHA-256 repository. See the [source archive proposal](0015-swift-source-archive.md) before attempting a consumer pin. The release route remains open.
+**Decision 6B amended by [ADR 0015](0015-swift-source-archive.md).** SwiftPM builds the library from a verified source archive until stable toolchains support direct resolution of this SHA-256 repository.
 
 ## Context
 
@@ -11,15 +11,15 @@ Both consumers compile Swift directly. Both own child processes and react to exi
 ## Decision
 
 - **6A.** Distribute shared Swift code as source through Swift Package Manager (SwiftPM). Each application builds its selected products into its own companion. Keep app assembly, signing and installer creation in the application.
-- **6B.** Use one Swift package in the Artificium repository, with a root `Package.swift` and the framework's unified SemVer release tags. Keep the GitHub Release archives for JavaScript and TypeScript. Each application controls its upgrade schedule.
+- **6B.** Use one Swift package in the Artificium repository, with a root `Package.swift` and the framework's unified SemVer release tags. Distribute the Swift sources alongside the JavaScript and TypeScript archives on GitHub Releases. Each application controls its upgrade schedule.
 - **6C.** Offer `ArtificiumDesktop` for native behavior independently of SwiftUI. Add `ArtificiumUI` as an optional library product when a shared view proves useful. The UI may depend on desktop behavior. Keep the reverse dependency out of the package. Neither is required by portable packages or future ports.
 - **6D.** Introduce SwiftPM in Lucerna and Tabula first. Keep Node runtime staging as the first extraction. Before moving either consumer’s Swift build, prove the shared behavior in both reference apps, document which behavior it aligns and evaluate its cost under [Decision 14](0014-maintenance.md). Each consumer change needs separate authorization.
 
 ## Distribution and qualification
 
-Follow [SwiftPM's source release model](https://docs.swift.org/main/documentation/packagemanagerdocs/releasingpublishingapackage/). Trial the candidate from an isolated local Git repository before publication. Once the source package exists, pushing a public release tag makes that version available to SwiftPM. Obtain explicit approval for that publication before pushing the tag, even if the GitHub Release remains a draft.
+Use a build-only npm dependency and a SwiftPM path dependency as described in [ADR 0015](0015-swift-source-archive.md). Verify the archive digest, npm lock integrity and Swift source contents. Obtain explicit approval before pushing a public release tag, even if the GitHub Release remains a draft.
 
-Review the application's dependency requirement and [top-level `Package.resolved`](https://docs.swift.org/main/documentation/packagemanagerdocs/resolvingpackageversions/) together. Verify the version and revision in a clean build. Record the first tag that includes each product. Earlier tags cannot supply a product introduced later.
+After [direct Git qualification](0015-swift-source-archive.md#qualifying-direct-git-resolution), review the application's dependency requirement and [top-level `Package.resolved`](https://docs.swift.org/main/documentation/packagemanagerdocs/resolvingpackageversions/) together. Verify the version and revision in a clean build. Record the first tag that includes each product. Earlier tags cannot supply a product introduced later.
 
 ## Alternatives and rollback
 

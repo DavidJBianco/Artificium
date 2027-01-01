@@ -4,7 +4,7 @@
 
 Use this guide when building a desktop companion or adopting one part of Artificium in an existing app. A **consumer** is an application that depends on Artificium. Its maintainer can delegate one small integration at a time to a coding agent.
 
-**Availability.** The [API guide](api-guide.md) documents three provisional JavaScript packages and a build-only Swift source archive. The reference apps exercise them together. Pending [consumer trials](adr/0008-reference-first-draft.md), no interface is stable and no package has been released.
+**Availability.** The [API guide](api-guide.md) documents three provisional JavaScript packages and a build-only Swift source archive. The reference apps exercise them together. Both [local consumer trials](roadmap.md#4-verify-two-independent-adoptions) passed. Interfaces remain provisional and no package has been released.
 
 ## Run the pilot
 
@@ -17,7 +17,7 @@ npm ci --prefix apps/tabula --ignore-scripts --no-audit --no-fund
 npm run cache:inputs
 ~~~
 
-Run the portable checks offline. Both commands compile the server and settings packages and their declarations. The test suite uses ephemeral loopback ports. The second command checks all four packed archives in `out/`, exercises clean dependency installation and calls Tabula headlessly. A cache miss here means the setup needs to be repeated with the same npm cache.
+Run the portable checks offline. Both commands compile the server and settings packages and their declarations. The test suite uses ephemeral loopback ports. The second command checks all four packed archives in `out/`, exercises clean dependency installation and calls Tabula headlessly. The [archive checks](testing.md#draft-coverage) use a separate empty cache for the Swift integrity test. For an unexpected registry cache miss, repeat provisioning with the same npm cache.
 
 ~~~sh
 npm test
@@ -58,7 +58,7 @@ Use the [Lucerna manifest](../apps/lucerna/Package.swift), [Makefile](../apps/lu
 4. Invoke `make -f apps/lucerna/Makefile PROJECT="$project" ISOLATION="$temp" build` from Artificium for the example. In a consumer, copy the build rule into its own Make workflow and pass the same isolated paths as resolution. Use `swift build` with the same options plus `--show-bin-path` to locate the executable. Confirm the npm lock is unchanged. Avoid linking SwiftPM internals into a separate compiler invocation.
 5. Exercise menu startup, commands, duplicate launch, child failure and shutdown in both development and installed bundles. To revert, restore the old source imports, original compiler target and dependency files together. Repeat the installed checks without changing the profile.
 
-The [source archive trial](adr/0015-swift-source-archive.md) leaves the release decision open. Avoid passing a Git URL or generating a substitute Git history. Restore the prior lock and source directory together for rollback.
+Use the [source archive](adr/0015-swift-source-archive.md) with the stable Swift toolchain. For a release, pin the approved version-specific GitHub Release asset URL in `devDependencies` and commit the npm lock. Keep local archive paths confined to trials. Restore the prior lock and source directory together for rollback.
 
 ## Start a task
 

@@ -1,6 +1,6 @@
 # Artificium product requirements
 
-**Status** — Requirements and accepted architecture decisions through Decision 18 (distribution remains deferred), including mixed MCP support, admission and ownership. Windows and Linux targets are provisional. Detailed milestones remain proposals unless explicitly accepted. This document describes intended behavior. It makes no claim of shipped platform support.
+**Status** — Requirements and accepted architecture decisions through Decision 18 (publication remains deferred), including mixed MCP support, admission and ownership. Windows and Linux targets are provisional. Detailed milestones remain proposals unless explicitly accepted. This document describes intended behavior. It makes no claim of shipped platform support.
 
 ## Purpose
 
@@ -88,15 +88,15 @@ Use GitHub Releases for JavaScript and TypeScript dependencies. Use verified loc
 
 ### 11. Share macOS behavior through Swift Package Manager
 
-Use [Swift Package Manager (SwiftPM)](adr/0005-swiftpm.md) to distribute Swift source from the Artificium repository under the same Semantic Versioning tags as the rest of the framework. Provide `ArtificiumDesktop` for shared native behavior. Introduce `ArtificiumUI` separately when reusable SwiftUI views justify it. Portable packages must remain usable without either product.
+Distribute the [build-only Swift source archive](adr/0015-swift-source-archive.md) alongside the other GitHub Release assets under one framework version. Each adopting application pins it through npm and compiles it with [Swift Package Manager (SwiftPM)](adr/0005-swiftpm.md) as a local path dependency. Provide `ArtificiumDesktop` for shared native behavior. Introduce `ArtificiumUI` separately when reusable SwiftUI views justify it. Portable packages must remain usable without either product.
 
-**Qualification gap.** Direct Git resolution failed on the tested SwiftPM toolchain. The [source archive proposal](adr/0015-swift-source-archive.md) retains SwiftPM and unified versions. The reference apps use it for local trials pending a release decision.
+Follow the [roadmap for direct Git resolution](roadmap.md#switch-swiftpm-to-direct-git-resolution) when an official stable Swift toolchain supports this repository’s SHA-256 object format.
 
 Introduce SwiftPM in Lucerna and Tabula first. Keep each consumer's existing Swift build until the consistency or maintenance benefits justify the integration cost. Adopting Node build tools alone requires no Swift migration.
 
 [Decision 11](adr/0011-ownership.md) separates single-instance management and reopening from server and configuration-writer exclusion. Preserve duplicate launch, stopped-server editing, crash recovery and mixed-version ownership. [Decision 13](adr/0013-lock-compatibility.md) permits compatible product-specific locking primitives.
 
-**Acceptance** — Both reference apps build and run independently with the desktop product and their own views. Verify dependency resolution from a clean source tag, installed behavior and rollback. Each consumer adoption identifies the duplicated work removed and preserves the existing interface.
+**Acceptance** — Both reference apps build and run independently with the desktop product and their own views. Verify the pinned archive in a clean build, installed behavior and rollback. Each consumer adoption identifies the duplicated work removed and preserves the existing interface.
 
 ## Platform scope
 
@@ -142,7 +142,6 @@ At the inventoried revisions, Mysterium declares `@modelcontextprotocol/sdk` v1 
 
 ## Open decisions
 
-- Decide whether to adopt the [build-only Swift source archive](adr/0015-swift-source-archive.md) for release or require proven direct Git resolution before shipping.
 - Verify interoperability and rollback for each proposed lock replacement. Measure each product’s request limits and confirm any restrictions on private workflows before adoption.
 - At the start of each port, confirm or revise its provisional target and select the native CI environment.
 - Evaluate UI toolkits, installer formats, signing, updates and feature parity at each milestone. Document any proposed gaps for review before claiming support.

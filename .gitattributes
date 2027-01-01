@@ -2,5 +2,5 @@
 /LICENSE text eol=lf
 /Package.swift text eol=lf
 /Sources/**/*.swift text eol=lf
-/tests/ArtificiumDesktopTests/*.swift text eol=lf
+/tests/ArtificiumDesktopTests/**/*.swift text eol=lf
 /packages/** text=auto eol=lf
