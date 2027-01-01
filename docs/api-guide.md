@@ -11,7 +11,7 @@ Follow the [installation guide](developer-guide.md#install-the-packages) for the
 | `artificium-server` | [`defineTool`, `checkCatalog` and `registerCatalog`](#checkcatalog-and-registercatalog) | Validate app-owned definitions, publish tools and guides, refresh availability. |
 | `artificium-clients` | [`clientFile`, `inspectClient`, `applyClient`](#automatic-client-configuration) | Review and edit one registration at a time. |
 | `artificium-desktop` (SwiftPM product `ArtificiumDesktop`) | [`ApplicationInstance`, `ProfileLock`, `ServerRegistration`, `ServerSupervisor`](#artificiumdesktop) | Own a macOS profile, generate client settings and supervise a server. |
-| `artificium-desktop` (optional SwiftPM product `ArtificiumUI`) | [`CompanionHeader`, `CompanionStatusRow`, `ClientReviewSummary`](#artificiumui) | Present identity, state and a selectable review on macOS. |
+| `artificium-desktop` (optional SwiftPM product `ArtificiumUI`) | [Header, status and review](#artificiumui), [client, settings and About views](#shared-panels) | Present identity, state and a selectable review on macOS. |
 
 This is the public draft API at this revision. Import from the package root. The apps, test drivers and build scripts are examples and tooling. The synthetic MCP tools `list_documents` and `list_notes` belong to the apps. Both [local consumer trials](roadmap.md#4-verify-two-independent-adoptions) passed.
 
@@ -312,7 +312,7 @@ The application supplies both functions. Keep the supervisor alive and install c
 
 ## ArtificiumUI
 
-An optional SwiftPM product in the same [build-only archive](developer-guide.md#opt-in-to-swiftui). It has no dependency on the server or desktop product. These SwiftUI views take display strings, retain no application state and do no I/O. The trial uses English field labels. See the [family experiment](family-ui.md).
+An optional SwiftPM product in the same [build-only archive](developer-guide.md#opt-in-to-swiftui). It has no dependency on the server or desktop product. These SwiftUI views present supplied values. App callbacks and bindings own effects and persistent state. The trial uses English field labels. See the [family experiment](family-ui.md).
 
 ~~~swift
 import SwiftUI
@@ -336,3 +336,38 @@ struct Review: View {
 - `CompanionHeader(title: String, subtitle: String? = nil, icon: Image, style: CompanionHeaderStyle = .prominent)` uses a decorative image and a serif heading. Select `.compact` for a sidebar. The host supplies contrast, margins and background.
 - `CompanionStatusRow(title: String, value: String, tone: StatusTone, detail: String? = nil)` combines the text for accessibility. Pick `.neutral`, `.working`, `.ready`, `.warning` or `.error` for a redundant static symbol. State the condition in words. The value stacks below its label when space runs out. Put recovery controls beside the row, outside its accessibility group.
 - `ClientReviewSummary(client: String, scope: String, transport: String, destination: String, change: String, risk: String? = nil)` presents selectable, wrapping text. Omit risk when none applies. Show the reviewed registration and any required confirmations separately. Never pass credentials or raw settings. Only the app can authorize or execute [a reviewed change](#automatic-client-configuration).
+
+### Shared panels
+
+The panel views accept app-owned bindings, content and actions. Use them individually. Keep state changes on the main actor. A change in selection chooses the client to inspect. The app still owns every read, review and write.
+
+~~~swift
+import SwiftUI
+import ArtificiumUI
+
+struct Setup: View {
+    @State private var client = "Editor"
+    @State private var theme = "system"
+    let copy: (String) -> Bool
+    let review: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            CompanionAppearanceRow(selection: $theme, system: "system", light: "light", dark: "dark")
+            Divider()
+            CompanionClientPanel(selection: $client, clients: ["Editor", "Reader"], label: { $0 },
+                busy: false, hint: nil, warning: "Only connect trusted clients.",
+                scope: "Current user · library · stdio", question: "List local documents.",
+                file: client + "/settings.json", instructions: "Keep existing entries.",
+                snippet: #"{"mcpServers":{"library":{"command":"/Example/Library"}}}"#, copy: copy) {
+                    Button("Review Settings…") { review(client) }
+                }
+        }.padding()
+    }
+}
+~~~
+
+- `CompanionClientPanel(selection: Binding<Client>, clients: [Client], label: @escaping (Client) -> String, busy: Bool, hint: String?, warning: String, scope: String, question: String, file: String, instructions: String, snippet: String?, copy: @escaping (String) -> Bool, @ViewBuilder configuration: () -> Configuration)` takes distinct hashable client values, including the selection. The configuration view supplies status, refresh and review actions. Disable these while busy. The picker disables itself. Refresh for the selected scope, discard late results for a different target and check the revision again on approval.
+- Generate the file description and snippet for the displayed target. Pass only the proposed non-secret entry. Never display the contents of an existing config file. For an unsafe path, pass `nil` for the snippet and explain recovery in the configuration view. The callback receives the displayed question, file or snippet only on a copy action. Return false on failure. The user can still select the text. Put this panel inside a scrollable region so expanded manual instructions and long paths remain reachable.
+- `CompanionSettingLabel(_ title: String, _ tip: String)` provides a visible name and a focusable explanation. Keep a meaningful accessible name on the actual control. `CompanionAppearanceRow(selection: Binding<Choice>, system: Choice, light: Choice, dark: Choice)` maps three distinct hashable values to System Default, Light and Dark. Apply and persist the choice in the app. Allow at least 290 points of content width for the buttons.
+- `CompanionAboutPanel(version: String, build: String, copyright: String, showLicense: (() -> Void)?, @ViewBuilder header: () -> Header, @ViewBuilder details: () -> Details)` sizes to its content at 440 points wide. Supply the product header, concise details and a callback that presents the bundled MIT text. Omit the action for a different license and provide applicable notices separately. The caller owns the window and any sheet.

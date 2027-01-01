@@ -103,3 +103,59 @@ extension CompanionViewsTests {
         XCTAssertEqual(target.count, 2)
     }
 }
+
+extension CompanionViewsTests {
+    @MainActor
+    private func size<Content: View>(_ content: Content, width: CGFloat? = nil) -> NSSize {
+        _ = NSApplication.shared
+        return NSHostingView(rootView: content.frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize
+    }
+
+    @MainActor
+    func testClientPanelReflowsAndCanHideUnsafeManualSettings() {
+        let selection = Binding(get: { "Editor" }, set: { _ in XCTFail("Rendering changed the selected client") })
+        func panel(_ warning: String, snippet: String?) -> some View {
+            CompanionClientPanel(selection: selection, clients: ["Editor", "Reader", "Project"], label: { $0 },
+                busy: false, hint: "Read local settings.", warning: warning, scope: "Current user",
+                question: "List documents", file: "/Example/config", instructions: "Keep other entries.",
+                snippet: snippet, copy: { _ in XCTFail("Rendering copied a value"); return false }) {
+                    Button("Review Settings…") { XCTFail("Rendering requested review") }
+                }
+        }
+        let sample = panel("Only connect trusted clients.", snippet: nil)
+        let full = size(sample, width: 600)
+        let narrow = size(sample, width: 326)
+        XCTAssertEqual(narrow.width, 326, accuracy: 1)
+        XCTAssertGreaterThan(narrow.height, full.height)
+        XCTAssertGreaterThan(size(panel(String(repeating: "Keep local paths private. ", count: 8), snippet: "{}"),
+                                  width: 326).height, narrow.height)
+        // Changing a long path in the closed disclosure must not displace the actions.
+        XCTAssertEqual(size(panel("Only connect trusted clients.", snippet: String(repeating: "é", count: 500)),
+                            width: 600).height, full.height, accuracy: 1)
+    }
+
+    @MainActor
+    func testAppearanceRowStacksWithoutApplyingAnAppearance() {
+        let row = CompanionAppearanceRow(selection: Binding(get: { 1 }, set: { _ in XCTFail("Unexpected change") }),
+                                         system: 0, light: 1, dark: 2)
+        let narrow = size(row, width: 320)
+        XCTAssertEqual(narrow.width, 320, accuracy: 1)
+        XCTAssertGreaterThan(narrow.height, size(row, width: 600).height)
+    }
+
+    @MainActor
+    func testAboutSizesToDetailsAndOptionalLicense() {
+        func about(_ copy: String, license: (() -> Void)?) -> some View {
+            CompanionAboutPanel(version: "1.2", build: "34", copyright: "Example", showLicense: license) {
+                Text("Example")
+            } details: { Text(verbatim: copy) }
+        }
+        let plain = size(about("Local reader", license: nil))
+        let licensed = size(about("Local reader", license: { XCTFail("Unexpected license action") }))
+        XCTAssertEqual(plain.width, 440, accuracy: 1)
+        XCTAssertGreaterThan(licensed.height, plain.height)
+        let wrapping = size(about(String(repeating: "Private library. ", count: 30), license: nil))
+        XCTAssertEqual(wrapping.width, plain.width, accuracy: 1)
+        XCTAssertGreaterThan(wrapping.height, licensed.height)
+    }
+}

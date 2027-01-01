@@ -20,6 +20,7 @@ export async function pack(component = 'build') {
 
 const swiftInputs = ['LICENSE', 'Package.swift', 'Sources/ArtificiumDesktop/Registration.swift',
   'Sources/ArtificiumDesktop/ServerSupervisor.swift', 'Sources/ArtificiumUI/CompanionViews.swift',
+  'Sources/ArtificiumUI/CompanionPanels.swift',
   'tests/ArtificiumDesktopTests/DesktopTests.swift', 'tests/ArtificiumUITests/CompanionViewsTests.swift']
 
 // Discover omissions independently of the reviewed list. Never automatically ship new files.

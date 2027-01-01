@@ -146,6 +146,7 @@ Continue local porting with verified archives and isolated trial locks. Keep mac
 ### Optional macOS presentation experiment
 
 - [x] Compare both consumers and prototype [independent native views](family-ui.md). Offer the optional UI product through the same verified Swift archive.
+- [x] Trial [shared panels](api-guide.md#shared-panels) for AI client setup, appearance, setting tips and About. Keep file changes and consent app-owned.
 - [ ] Qualify both adoptions, confirm keyboard and assistive technology behavior on supported systems and obtain creative approval before selecting permanent pins.
 
 ### 5. Deliver Windows, then Linux
