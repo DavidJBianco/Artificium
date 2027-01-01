@@ -93,6 +93,8 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 
 ### 4. Verify two independent adoptions
 
+The Concordium project agent owns the first trial. Follow the [Concordium migration brief](concordium-migration.md) for the sequence, verification and local-only feedback process.
+
 Only after the reference checks pass, trial the dependency in one product at a time. Concordium is the recommended first trial because its staging function is isolated and it can test prior-version upgrades. Separate consumer work requires its own authorization, branches from current `dev`, repository checks and reviews. Keep both products releasable at all times.
 
 | Trial | Replace and retain | Evidence before moving on |
