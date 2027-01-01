@@ -1,12 +1,12 @@
 # Artificium product requirements
 
-**Status** — Requirements and accepted architecture decisions through Decision 14, including mixed MCP support, admission and ownership. Windows and Linux targets are provisional. Detailed milestones remain proposals unless explicitly accepted. This document describes intended behavior. It makes no claim of shipped platform support.
+**Status** — Requirements and accepted architecture decisions through Decision 16, including mixed MCP support, admission and ownership. Windows and Linux targets are provisional. Detailed milestones remain proposals unless explicitly accepted. This document describes intended behavior. It makes no claim of shipped platform support.
 
 ## Purpose
 
 Artificium helps developers build desktop companion applications that expose tools, skills and resources to local AI clients through the Model Context Protocol (MCP). Mysterium and Concordium are the first consumers. Both already maintain similar macOS app shells, local servers, client setup flows and packaging scripts.
 
-The goal is to reduce the combined cost of maintaining the framework and both applications. A shared fix should be testable once at the framework boundary and adoptable independently by each application. Keep product-specific work local when extracting it would make either product harder to change.
+The goals are consistent behavior across applications and lower combined maintenance costs. Users should recognize the same client setup choices, status meanings, overload messages and recovery steps across companions. Each application retains its own workflows and presentation. A shared fix should be testable once at the framework boundary and adoptable independently by each application. Keep product-specific work local when extracting it would make either product harder to change.
 
 ## Who benefits
 
@@ -30,9 +30,9 @@ Applications own their tools, resources, skill content, authentication workflows
 
 ### 3. Extract proven common behavior
 
-Compare real workflows and tests before selecting an implementation. Favor narrowly scoped helpers with clear inputs and outputs. Keep both consumer release processes independent. Each adoption should identify the code it replaces, the tests that stay in the app and a practical way to roll back.
+Compare real workflows and tests before selecting an implementation. Favor narrowly scoped helpers with clear inputs and outputs. Keep both consumer release processes independent. Each adoption should identify the behavior it aligns, any code it replaces, the tests that stay in the app and a practical way to roll back.
 
-**Acceptance** — [Decision 14](adr/0014-maintenance.md) evaluates total maintenance cost, including shared verification, dependencies, upgrades, release and rollback. Components can be adopted independently. Narrow or retire a helper whose costs outweigh the benefit.
+**Acceptance** — [Decision 14](adr/0014-maintenance.md) weighs consistency and verification coverage alongside total maintenance cost, including shared verification, dependencies, upgrades, release and rollback. Components can be adopted independently. Narrow or retire a helper whose costs outweigh the benefit.
 
 ### 4. Separate behavior from visual design
 
@@ -52,13 +52,13 @@ Client setup helpers should support generating configuration and, where the app 
 
 Use application-owned definitions to drive tool registration, validation, descriptions, annotations, resource metadata, packaging and discovery. Support static and context-dependent availability. The application decides what is available and enforces permissions when a request executes.
 
-Expose short skill descriptions and loading criteria. Deliver full guides on demand through tools and MCP resources where supported. Accommodate existing operations such as `get_skill` and `describe_capabilities` without imposing their names on every product. Allow concise server instructions and optional prompts. Preserve application extensions such as interactive viewers. Clients vary in which mechanisms they use.
+Expose short skill descriptions and loading criteria. Deliver full guides on demand through tools and MCP resources where supported. Under Decision 16, share availability checks and retrieval while allowing each application to specify its own lookup IDs, resource names, schemas and replies. Keep the generated guide shorthand. Accommodate existing operations such as `get_skill` and `describe_capabilities` without imposing their names on every product. Allow concise server instructions and optional prompts. Preserve application extensions such as interactive viewers. Clients vary in which mechanisms they use.
 
 **Acceptance** — Detect duplicate identifiers, broken references and missing packaged guides. A synthetic client can discover a guide, retrieve the same content through the advertised routes, and complete an unrelated task without fetching it. After a context change, stale access is rejected. Discovery and retrieval agree for clients with equivalent capabilities and permissions.
 
 ### 7. Share connection mechanics and leave resource policy local
 
-[Decision 10](adr/0010-admission.md) separates persistent connections and concurrent requests. Each stdio connection or initialized HTTP session occupies one persistent slot. Requests across all transports share an independent request limit. Stateless HTTP has no durable client slot. Applications requiring strict persistent admission can restrict transports. Provide identity appropriate to each lifetime, hooks, status, independent timeouts and bounded cleanup. Applications own backend capacity, sharing, scheduling and recovery.
+[Decision 10](adr/0010-admission.md) separates persistent connections and concurrent requests. Each stdio connection or initialized HTTP session occupies one persistent slot. Requests across all transports share an independent request limit. Decision 15 lets applications disable individual connection, request or stream ceilings explicitly. Keep accounting and input bounds active. Stateless HTTP has no durable client slot. Applications requiring strict persistent admission can restrict transports. Provide identity appropriate to each lifetime, hooks, status, independent timeouts and bounded cleanup. Applications own backend capacity, sharing, scheduling and recovery.
 
 Mysterium uses isolated browser contexts under one account. Concordium supports multiple clients sharing one paired GM tab. These are consumer requirements for compatibility tests. Framework code must remain unaware of those domain objects.
 
@@ -82,7 +82,7 @@ Use one Semantic Versioning number for all Artificium packages in a release. Ass
 
 ### 10. Distribute JavaScript and TypeScript packages through GitHub Releases
 
-Use GitHub Releases for JavaScript and TypeScript dependencies. Test locally packed JavaScript and TypeScript package archives in Lucerna and Tabula. After release approval and separate publication authorization, attach the verified archives and checksums to an immutable release. Consumers pin version-specific asset URLs through npm and commit their lockfiles. Defer npm registry publication until a demonstrated need warrants reconsideration.
+Use GitHub Releases for JavaScript and TypeScript dependencies. Use verified local archives throughout porting and retesting. Publishing Artificium can wait until both consumer migrations are satisfactory. A consumer release requires reproducible, approved pins. After release approval and separate publication authorization, attach the verified archives and checksums to an immutable release. Consumers pin version-specific asset URLs through npm and commit their lockfiles. Defer npm registry publication until a demonstrated need warrants reconsideration.
 
 **Acceptance** — A clean consumer install can retrieve the approved package without an Artificium checkout, manual extraction or registry publication. The archive matches the tested bytes. An earlier pin remains usable for rollback. See [package distribution](architecture.md#package-distribution).
 
@@ -90,7 +90,7 @@ Use GitHub Releases for JavaScript and TypeScript dependencies. Test locally pac
 
 Use [Swift Package Manager (SwiftPM)](adr/0005-swiftpm.md) to distribute Swift source from the Artificium repository under the same Semantic Versioning tags as the rest of the framework. Provide `ArtificiumDesktop` for shared native behavior. Introduce `ArtificiumUI` separately when reusable SwiftUI views justify it. Portable packages must remain usable without either product.
 
-Introduce SwiftPM in Lucerna and Tabula first. Keep each consumer's existing Swift build until shared native behavior demonstrably reduces maintenance across the two products. Adopting Node build tools alone requires no Swift migration.
+Introduce SwiftPM in Lucerna and Tabula first. Keep each consumer's existing Swift build until the consistency or maintenance benefits justify the integration cost. Adopting Node build tools alone requires no Swift migration.
 
 [Decision 11](adr/0011-ownership.md) separates single-instance management and reopening from server and configuration-writer exclusion. Preserve duplicate launch, stopped-server editing, crash recovery and mixed-version ownership. [Decision 13](adr/0013-lock-compatibility.md) permits compatible product-specific locking primitives.
 

@@ -62,7 +62,7 @@ npm run test:installer
 | Archive | SHA-256 |
 | --- | --- |
 | `artificium-build-0.1.0.tgz` | `4071a9d2e9abe52664cc90751fbb21ebc05266d4a98983f610b7817bc4ed6530` |
-| `artificium-server-0.1.0.tgz` | `bdf8a59eac977b8546df0cb27bf31e9c29fd34330622a300fd405320d1f5fc62` |
+| `artificium-server-0.1.0.tgz` | `a728b5861fcdb43e672afa12de792d70575bfb979c5c29e88b7eca5bbe85d7ea` |
 
 Copy the verified build archive into ignored `test-output/artificium-trial/` in the trial worktree. Install it there from the Concordium root with `npm install --save-dev ./test-output/artificium-trial/artificium-build-0.1.0.tgz`. Inspect the lock diff and repeat `npm ci`. Keep local archive references and trial locks out of commits. Never depend on a sibling source tree at build or run time.
 
@@ -94,4 +94,4 @@ Retain server and configuration-writer locking until [Decision 11](adr/0011-owne
 
 Keep working on independent checks when a framework gap blocks one path. Retest fixes against a newly verified pin. Rehearse rollback for each boundary, including the prior compiler commands and handler. Follow Concordium's privacy hooks and staged review policy for any authorized commits.
 
-Before merging an adoption, require approved immutable release pins, a reviewed lock, clean CI without sibling checkouts, matching notices and a verified installed build. Separate live GM/player, actual AI client, first-install and release checks from synthetic evidence. Leave unverified cases open. Report the smallest useful next change and any maintainer decisions. Do not tag, release or change either other project.
+Continue local porting with verified archives. Before releasing a consumer, require approved immutable release pins, a reviewed lock, clean CI without sibling checkouts, matching notices and a verified installed build. Separate live GM/player, actual AI client, first-install and release checks from synthetic evidence. Leave unverified cases open. Report the smallest useful next change and any maintainer decisions. Do not tag, release or change either other project.

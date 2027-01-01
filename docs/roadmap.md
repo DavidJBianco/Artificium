@@ -1,10 +1,10 @@
 # Artificium roadmap
 
-**Provisional macOS draft.** The [PRD](PRD.md) and linked decision records cover Decisions 1–14. Platform order and portability are settled. The Windows and Linux targets are provisional. The [inventory](inventory.md) covers two pinned consumer revisions. Follow the [reference-first decision](adr/0008-reference-first-draft.md) and [run the draft](developer-guide.md#run-the-pilot) before either consumer trial. Consumer changes and releases require separate authorization.
+**Provisional macOS draft.** The [PRD](PRD.md) and linked decision records cover Decisions 1–16. Platform order and portability are settled. The Windows and Linux targets are provisional. The [inventory](inventory.md) covers two pinned consumer revisions. Follow the [reference-first decision](adr/0008-reference-first-draft.md) and [run the draft](developer-guide.md#run-the-pilot) before either consumer trial. Consumer changes and releases require separate authorization.
 
 ## Maintainer decisions
 
-Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging and native qualification. Decisions 4 and 5 cover the SDK and connection model. Decision 6 establishes the Swift package strategy. Decision 7 covers future platforms. Decision 8 records the original wire policy. Decisions 9–14 govern the revised host, desktop ownership and adoption criteria.
+Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging and native qualification. Decisions 4 and 5 cover the SDK and connection model. Decision 6 establishes the Swift package strategy. Decision 7 covers future platforms. Decision 8 records the original wire policy. Decisions 9–16 govern the revised host, desktop ownership and adoption criteria.
 
 | Decision | When | Question | Outcome or recommendation |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 | 6A · Accepted | Swift distribution | How should apps obtain native code? | [Swift Package Manager](adr/0005-swiftpm.md) with source distribution. |
 | 6B · Accepted | Swift versioning | Where does the package live? | One package in the Artificium repository using the unified SemVer release tags. |
 | 6C · Accepted | Swift products | Can apps use behavior with their own views? | Yes. `ArtificiumDesktop` stands alone. Add `ArtificiumUI` when shared SwiftUI controls justify it. |
-| 6D · Accepted | Native adoption | When should the builds change? | Use SwiftPM in Lucerna and Tabula first. Change consumer builds only after demonstrating maintenance savings. |
+| 6D · Accepted | Native adoption | When should the builds change? | Use SwiftPM in Lucerna and Tabula first. Change consumer builds only when shared behavior or maintenance benefits justify the change. |
 | 7A · Accepted | Platform order | Which desktop port follows macOS? | [Windows, then Linux](adr/0006-platform-order.md), prioritizing the expected Windows audience. |
 | 7B · Accepted | Target matrix | Which OS versions and CPUs guide planning? | Use Windows 11 x86-64 and Ubuntu 24.04 LTS x86-64 as provisional targets. Finalize each when its port begins. |
 | 7C · Deferred | UI toolkit | Native or cross-platform? | Prefer native toolkits. Compare both approaches at the relevant milestone. Retain the native Mac interfaces. |
@@ -33,7 +33,10 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 | 11 · Accepted | Ownership | What needs exclusive access? | [Separate application and server ownership](adr/0011-ownership.md). Prove interoperability before migration. |
 | 12 · Accepted | Transport selection | Which combinations are valid? | [Independent stdio, legacy session policy and modern HTTP](adr/0012-transport-selection.md). Preserve each product’s existing HTTP semantics. |
 | 13 · Accepted | Lock compatibility | Must both products use the same primitive? | [Allow different mechanisms](adr/0013-lock-compatibility.md) with shared acceptance tests. |
-| 14 · Accepted | Maintenance | Must every component replace code in both apps? | [Evaluate total savings per adoption](adr/0014-maintenance.md), including verification costs. |
+| 14 · Accepted | Maintenance | Must every component replace code in both apps? | [Consider consistency and maintenance together](adr/0014-maintenance.md). |
+| 15 · Accepted | Admission | Can a consumer disable ceilings? | Set individual limits to `false` while retaining counters, deadlines and upload bounds. |
+| 16 · Accepted | Guides | How can apps preserve custom tool contracts? | Share checked retrieval and allow application-defined schemas and responses. Keep the generated shorthand. |
+| 17 · Deferred | Distribution | When should we publish? | Use local packages while porting. Require approved release assets before either application ships with Artificium. |
 
 ## Delivery gates
 
@@ -103,6 +106,17 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 
 **Draft assessment.** Both examples exercise the TypeScript host, shared catalog, Swift supervisor and registration generation. These could replace duplicate session maps, guards, profile locking, process shutdown and command encoding. Each product still owns backend operations, secret storage and UI. The extra SDK adapter, SwiftPM resolution, type checks and native fixture jobs are continuing costs. Keep JSON editing in Tabula until a second safe use case appears. Keep controls local until shared presentation earns its cost. See [current evidence and gaps](testing.md#draft-coverage).
 
+### Follow-up from the local trials
+
+- [x] Release stdio request and subscription capacity on cancellation. Exercise repeated and cross-client cancellation, HTTP input saturation and recovery.
+- [x] Offer explicit opt-outs for the three concurrency ceilings. Keep the input budgets separate.
+- [x] Generate copyable coding-client registrations for stdio and opt-in loopback HTTP. Test formatting with synthetic settings.
+- [ ] Verify each target in real clients separately. Preserve existing registrations and show the affected scope before applying changes.
+- [ ] Test slow and stalled output independently of inbound size. Verify a recovering reader, bounded cleanup and unaffected peers.
+- [ ] Extend checked guide reads for custom lookup IDs, schemas, annotations and output. Prove lazy resource parity, refresh and revoked access in Tabula.
+- [ ] Verify extensible output schemas with a validating client and exercise validation after a simulated write.
+- [ ] Provide a Make-driven SwiftPM adoption fixture and test stop during startup, stale callbacks and owner death overlapping endpoint handoff.
+
 ### 4. Verify two independent adoptions
 
 The Concordium project agent owns the first trial. Follow the [Concordium migration brief](concordium-migration.md) for the sequence, verification and local-only feedback process. Use the [Mysterium brief](mysterium-migration.md) for the independent SDK and viewer trial.
@@ -114,13 +128,13 @@ Only after the reference checks pass, trial the dependency in one product at a t
 | Concordium | Replace the verified stage inside `scripts/package-macos.mjs`. Retain acquisition policy, CLI bundle, notices, native helpers, ZIP and manifest identity. | Lock the candidate, verify source and companion checks, install DMG with matching module, exercise previous-version upgrade, simulated GM and shutdown. Restore the original helper and lock and repeat. |
 | Mysterium | Replace the matching block in `scripts/package-desktop.mjs`. Keep the archive override, embedded Go helper, release metadata, Playwright, viewers, generated output and Finder layout. | Verify offline tests and generated diff, welcome gate, controlled server launch, both transports, replacement and Chromium from the installed copy. Repeat with original script and lock. |
 
-Use local archives for disposable trials. Before merging a JavaScript or TypeScript adoption, pin the approved GitHub Release asset URL, review the lockfile and verify a clean install. Compare a pre-change build against the candidate with the same product inputs. Check semantic contents and signatures rather than requiring byte-identical separately built DMGs. Run the [coexistence check](testing.md#coexistence-and-removal) with unequal pins as soon as two framework versions exist. Record any unavailable comparison.
+Continue local porting with verified archives and isolated trial locks. Keep machine-specific pins out of shared commits. Before releasing a consumer, pin the approved GitHub Release asset URL, review the lockfile and verify a clean install. Compare a pre-change build against the candidate with the same product inputs. Check semantic contents and signatures rather than requiring byte-identical separately built DMGs. Run the [coexistence check](testing.md#coexistence-and-removal) with unequal pins as soon as two framework versions exist. Record any unavailable comparison.
 
 **Exit** — Each adopted component passes consumer checks, preserves supported integrations and can roll back without changing the other product. Record measured maintenance impact. Defer a failed extraction independently.
 
 - [ ] Verify each product independently against its own baseline under separate authorization. In Mysterium, review and verify the SDK and viewer upgrade separately before introducing shared MCP helpers. If blocked, [defer MCP adoption](adr/0002-sdk.md#evidence-before-adoption) without changing the staging trial.
 - [ ] Trial mixed protocols and separate admission limits independently in each product. Preserve Mysterium’s 12 persistent slots and private state. Verify Concordium’s existing clients, target isolation and shared backend. Restore each previous handler and lockfile independently on failure.
-- [ ] After proving savings, seek separate authorization for each consumer. Preserve development, test and installed configurations, existing screens and installer checks. Rehearse rollback to the prior compiler commands and local supervision without rewriting user data.
+- [ ] After assessing consistency and cost, seek separate authorization for each consumer. Preserve development, test and installed configurations, existing screens and installer checks. Rehearse rollback to the prior compiler commands and local supervision without rewriting user data.
 
 ### 5. Deliver Windows, then Linux
 

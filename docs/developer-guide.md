@@ -52,7 +52,7 @@ Use the [CI workflow](../.github/workflows/pilot.yml) to compare host results. T
 
 1. Identify the repository you may change. Read its agent guide and check the branch and working tree. In Artificium, follow [AGENTS.md](../AGENTS.md). Work on the framework and examples here. Consumer repositories remain read-only unless separately authorized.
 2. Write down one observable outcome, the existing entry point, the behavior to preserve and a rollback. Inspect the current implementation and its tests. Use the [inventory](inventory.md) as a map and recheck any source that has changed.
-3. Choose the smallest dependency that removes duplicated work. An application can adopt a packaging helper while keeping its current SDK, server, native shell and release process.
+3. Choose the smallest dependency that makes common behavior consistent or removes duplicated work. An application can adopt a packaging helper while keeping its current SDK, server, native shell and release process.
 4. Verify the change through the public entry point with synthetic data. Include a failure case and cleanup. Report gaps separately from passing checks.
 
 | Task | Start here | Keep in the application |
@@ -67,7 +67,7 @@ Use the [CI workflow](../.github/workflows/pilot.yml) to compare host results. T
 
 Suppose an app already downloads Node, verifies it, copies it into a bundle and signs the app. Start by capturing the executable path, version, CPU, license bytes, client command and installed startup behavior. Keep the original build reproducible.
 
-1. For a trial, install the packed helper as a development dependency in an isolated project. Check that the build works without a workspace link or sibling checkout. For adoption, use the exact approved GitHub Release asset URL and review the lockfile integrity. See [package distribution](architecture.md#package-distribution).
+1. For a trial, install the packed helper as a development dependency in an isolated project. Check that the build works without a workspace link or sibling checkout. Keep using verified local archives during porting. Before releasing the application, use the exact approved GitHub Release asset URL and review the lockfile integrity. See [package distribution](architecture.md#package-distribution).
 2. Keep the app's archive override and download logic. Supply a local archive, reviewed pin, explicit target and fresh output location. Copy only verified output into the candidate. Discard a failed candidate and keep the previous installation intact.
 3. Preserve the app's own resources and license destination. Exclude the build helper from the shipped application. Compare the installed result with the baseline, including a deliberately incorrect archive digest.
 4. Restore the previous build step, manifest and lockfile together to roll back. Rebuild and repeat the same installed checks. A second application should be able to stay on its existing pin throughout.
@@ -85,7 +85,18 @@ The first reference apps illustrate two startup paths. Lucerna waits for synthet
 
 ## Choose a client connection
 
-**Prefer the installed stdio registration for local clients.** [Claude Desktop extensions](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors) support local processes. [ChatGPT custom MCP connections](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) use a remote endpoint or a configured Secure MCP Tunnel. A desktop window does not establish local network access. The draft provides no tunnel, public listener or remote authorization service. Neither product was tested directly.
+**Choose the client first.** Offer stdio by default and authenticated loopback HTTP only when the application has enabled it and the client can reach it. Use one registration per server and target. Preview a transport change and preserve user edits. [Registration APIs](api-guide.md#artificiumdesktop) generate snippets only.
+
+| Target | Local setup |
+| --- | --- |
+| [Codex host](https://learn.chatgpt.com/docs/extend/mcp) | The ChatGPT desktop app, Codex CLI and IDE share a configuration for the same Codex host. Use the stdio command or Streamable HTTP URL and `bearer_token_env_var` in the selected `config.toml`. Avoid duplicate entries. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | Generate a project `.mcp.json` fragment for stdio or HTTP. For private user setup prefer the client's own `claude mcp add` flow. Claude Code can also import Claude Desktop servers. Check existing entries first. |
+| Claude Desktop | Keep local stdio setup separate. The Claude Code project fragment belongs to the coding client. |
+| Account or web connectors | Use the provider's setup flow. A cloud service cannot reach the companion by using its own loopback address. |
+
+HTTP templates reference a variable supplied independently to the client. Confirm the client can resolve that reference and connect to the running companion on the same machine. Keep credentials out of snippets, project files, command arguments and logs. Leave HTTP off when token delivery is unavailable. Do not export application secrets into the environment automatically. Review project scope before sharing files.
+
+**Prefer the installed stdio registration for local clients.** [Claude Desktop extensions](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors) support local processes. [ChatGPT remote custom MCP connections](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) use a remote endpoint or a configured Secure MCP Tunnel. A desktop window does not establish local network access. The draft provides no tunnel, public listener or remote authorization service. Neither product was tested directly.
 
 **To try HTTP locally**, stop the reference server, select **Enable local HTTP** and start it again. Each launch chooses a loopback port and generates a new synthetic bearer secret. The URL and token are in `http.json` inside the private app profile while enabled. Use only a trusted local client. Never commit, log or paste that file into chat. Normal shutdown removes it. After abnormal termination a leftover credential is stale and the next launch clears it. Tabula's **Configure** and **Remove** buttons edit only `sample-client.json` there.
 

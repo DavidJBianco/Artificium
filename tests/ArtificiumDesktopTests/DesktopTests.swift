@@ -2,6 +2,34 @@ import XCTest
 import ArtificiumDesktop
 
 final class DesktopTests: XCTestCase {
+    func testCodingClientRegistrations() throws {
+        func entry(_ data: Data) throws -> [String: Any] {
+            let json = try JSONSerialization.jsonObject(with: data) as? [String: [String: [String: Any]]]
+            return try XCTUnwrap(json?["mcpServers"]?["fixture"])
+        }
+        let relay = try ServerRegistration(command: "/A é/relay", args: ["", "x y", "a\"b", "a\\b"])
+        let code = try entry(relay.claudeCodeProjectJSON(named: "fixture"))
+        XCTAssertEqual(code["type"] as? String, "stdio")
+        XCTAssertEqual(code["command"] as? String, relay.command)
+        XCTAssertEqual(code["args"] as? [String], relay.args)
+        XCTAssertNil(try entry(relay.clientJSON(named: "fixture"))["type"])
+        XCTAssertThrowsError(try ServerRegistration(command: "/test", args: ["${HOME}"])
+            .claudeCodeProjectJSON(named: "fixture"))
+        let http = try LoopbackRegistration(port: 8123, path: "/mcp/east", bearerTokenEnvVar: "FIXTURE_TOKEN")
+        let endpoint = "http://127.0.0.1:8123/mcp/east"
+        XCTAssertEqual(try http.toml(named: "fixture"),
+            "[mcp_servers.\"fixture\"]\nurl = \"\(endpoint)\"\nbearer_token_env_var = \"FIXTURE_TOKEN\"\n")
+        let config = try entry(http.claudeCodeProjectJSON(named: "fixture"))
+        XCTAssertEqual(config["type"] as? String, "http")
+        XCTAssertEqual(config["url"] as? String, endpoint)
+        XCTAssertEqual(config["headers"] as? [String: String], ["Authorization": "Bearer ${FIXTURE_TOKEN}"])
+        XCTAssertNil(config["command"])
+        XCTAssertThrowsError(try http.claudeCodeProjectJSON(named: "bad name"))
+        XCTAssertThrowsError(try LoopbackRegistration(port: 0, bearerTokenEnvVar: "TOKEN"))
+        XCTAssertThrowsError(try LoopbackRegistration(port: 8123, path: "/mcp?x", bearerTokenEnvVar: "TOKEN"))
+        XCTAssertThrowsError(try LoopbackRegistration(port: 8123, bearerTokenEnvVar: "TOKEN\n"))
+    }
+
     func testRegistrationAndLock() throws {
         let args = ["", "é with spaces", "\"quoted\"", "a\\b"]
         let result = try ServerRegistration(command: "/Test App/node", args: args)

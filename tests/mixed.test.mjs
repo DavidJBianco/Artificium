@@ -111,6 +111,25 @@ test('explicit transport restrictions and invalid configurations', async t => {
   await other.close()
 })
 
+test('disabled ceilings retain accounting and independent upload limits', async t => {
+  for (const opt of ['limit', 'requestLimit', 'streamLimit']) {
+    for (const value of [0, true, null, Infinity]) assert.throws(() => createHost({ limit: 1, create, [opt]: value }))
+  }
+  assert.throws(() => createHost({ limit: false, create, pendingLimit: false }))
+  const { host, connect, send } = await setup(t, {
+    limit: false, requestLimit: false, streamLimit: false, maxBytes: 2048
+  })
+  const modern = await connect(pin)
+  const sub = await modern.c.listen({ toolsListChanged: true })
+  assert.equal(host.activeStreams, 1)
+  const first = await connect('legacy')
+  await connect('legacy')
+  assert.equal(host.count, 2)
+  assert.equal((await send({ ...list, extra: 'x'.repeat(2048) })).status, 413)
+  assert.equal(await call(first.c), '/mcp-connection')
+  await sub.close()
+})
+
 test('a partial initialization cannot cross invalidate', { timeout: 5000 }, async t => {
   const seen = Promise.withResolvers()
   const { host, url, send } = await setup(t, {}, { authorize() { seen.resolve(); return true } })
@@ -124,6 +143,7 @@ test('a partial initialization cannot cross invalidate', { timeout: 5000 }, asyn
   const [res] = await response
   res.resume()
   assert.equal(res.statusCode, 503)
+  assert.equal(res.headers['retry-after'], undefined)
   assert.equal(host.count, 0)
   assert.equal((await send(init)).status, 200)
 })
@@ -147,7 +167,9 @@ test('active calls defer idle expiry and excess requests leave clients intact', 
     await wait(300)
     assert.equal(host.count, 1)
     assert.equal(host.activeRequests, 1)
-    assert.equal((await send(list, { 'mcp-session-id': transport.sessionId })).status, 429)
+    const busy = await send(list, { 'mcp-session-id': transport.sessionId })
+    assert.equal(busy.status, 429)
+    assert.equal(busy.headers.get('retry-after'), '3')
   } finally { resume.resolve() }
   await pending
   assert.equal(await call(c), '/mcp-connection')
@@ -237,12 +259,116 @@ test('stdio overload rejects only the excess request and recovers capacity', { t
   stream.send(list)
   const error = await stream.next()
   assert.equal(error.id, list.id)
-  assert.match(error.error.message, /busy/i)
+  assert.match(error.error.message, /busy.*not started.*try again/i)
   gate.resolve()
   assert.equal((await stream.next()).id, 3)
   await wait(0)
   stream.send(list)
   assert.ok((await stream.next()).result)
+})
+
+// Drive the SDK's cancellation and subscription protocols over real stdio framing.
+async function stdioClient(t, host, mode) {
+  const client = new Client(info, { versionNegotiation: { mode } })
+  const stream = new Duplex({
+    read() {},
+    write(data, _, done) {
+      const message = JSON.parse(data)
+      queueMicrotask(() => transport.onmessage?.(message))
+      done()
+    }
+  })
+  const transport = {
+    async start() {},
+    async send(message) { stream.push(JSON.stringify(message) + '\n') },
+    async close() { stream.push(null); this.onclose?.() }
+  }
+  assert.ok(host.accept(stream))
+  t.after(() => client.close())
+  await client.connect(transport)
+  await client.listTools()
+  return client
+}
+
+for (const mode of ['legacy', pin]) {
+  test('stdio cancellation frees a slot without reconnecting, ' + (mode.pin ?? mode), { timeout: 5000 }, async t => {
+    let started, cancelled, finish
+    const host = createHost({ limit: 2, requestLimit: 1, create(scope) {
+      const server = create(scope)
+      server.registerTool('hold', {}, async ctx => {
+        ctx.mcpReq.signal.addEventListener('abort', () => cancelled.resolve(), { once: true })
+        started.resolve()
+        await finish.promise
+        return { content: [] }
+      })
+      return server
+    } })
+    t.after(() => host.close())
+    const client = await stdioClient(t, host, mode)
+    const peer = await stdioClient(t, host, mode)
+    for (let i = 0; i < 3; i++) {
+      started = Promise.withResolvers()
+      cancelled = Promise.withResolvers()
+      finish = Promise.withResolvers()
+      const controller = new AbortController()
+      const result = client.callTool({ name: 'hold', arguments: {} }, { signal: controller.signal })
+      await started.promise
+      try {
+        assert.equal(host.activeRequests, 1)
+        controller.abort()
+        await assert.rejects(result)
+        await cancelled.promise
+        assert.equal(host.activeRequests, 0)
+        assert.equal(await call(peer), '-connection')
+      } finally { finish.resolve() }
+      assert.equal(await call(client), '-connection')
+      assert.equal(host.count, 2)
+    }
+  })
+}
+
+test('closing a modern stdio subscription permits repeated listens on the same connection',
+  { timeout: 5000 }, async t => {
+    const host = createHost({ limit: 1, streamLimit: 1, create })
+    t.after(() => host.close())
+    const client = await stdioClient(t, host, pin)
+    for (let i = 0; i < 3; i++) {
+      const sub = await client.listen({ toolsListChanged: true })
+      assert.equal(host.activeStreams, 1)
+      await sub.close()
+      await client.listTools()
+      assert.equal(host.activeStreams, 0)
+      assert.equal(host.count, 1)
+    }
+  })
+
+test('stdio cancellation is scoped to the sending connection and settles only once', async t => {
+  const gate = Promise.withResolvers(), started = Promise.withResolvers()
+  const host = createHost({ limit: 2, requestLimit: 1, create(scope) {
+    const server = create(scope)
+    server.registerTool('hold', {}, async () => { started.resolve(); await gate.promise; return { content: [] } })
+    return server
+  } })
+  t.after(async () => { gate.resolve(); await host.close() })
+  const a = relay(host), b = relay(host)
+  for (const c of [a, b]) { c.send(init); await c.next() }
+  const cancel = { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 10 } }
+  a.send({ jsonrpc: '2.0', method: 'tools/call', id: 10, params: { name: 'hold', arguments: {} } })
+  await started.promise
+  b.send(cancel)
+  b.send(list)
+  assert.match((await b.next()).error.message, /busy/i)
+  a.send(cancel)
+  a.send(cancel)
+  a.send(list)
+  assert.ok((await a.next()).result)
+  gate.resolve()
+  a.send(cancel)
+  a.send({ ...list, id: 11 })
+  assert.equal((await a.next()).id, 11)
+  await wait(0)
+  assert.equal(host.activeRequests, 0)
+  assert.equal(host.count, 2)
 })
 
 test('a 14 MiB synthetic payload fits a 23 MiB policy over HTTP and stdio', { timeout: 30000 }, async t => {
@@ -305,6 +431,44 @@ test('pending uploads have a separate budget and teardown leaves the embedded li
     await closed
     assert.equal(await (await fetch(base + '/peer')).text(), 'peer')
   })
+
+test('HTTP cancellation needs upload capacity and cannot confirm a dispatched outcome', { timeout: 5000 }, async t => {
+  const entered = Promise.withResolvers(), started = Promise.withResolvers(), finish = Promise.withResolvers()
+  let dispatches = 0
+  const { url, send, host } = await setup(t, {
+    pendingLimit: 1, requestLimit: 1, create(scope) {
+      const server = create(scope)
+      server.registerTool('hold', {}, async () => {
+        dispatches++
+        started.resolve()
+        await finish.promise
+        return { content: [] }
+      })
+      return server
+    }
+  }, { legacy: 'stateless', authorize() { if (dispatches) entered.resolve(); return true } }, true)
+  const result = send({ jsonrpc: '2.0', method: 'tools/call', id: 7, params: { name: 'hold', arguments: {} } })
+  await started.promise
+  const req = request(url, { method: 'POST', headers })
+  const response = once(req, 'response')
+  const cancel = { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 7 } }
+  try {
+    req.write('{')
+    await entered.promise
+    const busy = await send(cancel)
+    assert.equal(busy.status, 503)
+    assert.equal(busy.headers.get('retry-after'), '3')
+    req.end('}')
+    const [res] = await response
+    res.resume()
+    assert.equal(res.statusCode, 400)
+    assert.equal((await send(cancel)).status, 202)
+    assert.equal(host.activeRequests, 1)
+  } finally { req.destroy(); finish.resolve() }
+  assert.equal((await result).status, 200)
+  assert.equal(dispatches, 1)
+  assert.equal(host.activeRequests, 0)
+})
 
 test('numeric and opt-in localhost authorities require exact ports and authentication', async t => {
   const { url } = await setup(t, {}, { localhost: true, capacityStatus: 503 })

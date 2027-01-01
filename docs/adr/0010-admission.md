@@ -14,7 +14,9 @@ A session can issue overlapping requests. Modern HTTP can issue successive reque
 | Concurrent requests | Each admitted MCP request across both transports occupies a separate request slot while active. A modern HTTP request uses only this pool. | Artificium enforces an independently configurable limit. |
 | Backend resources and work | A resource may serve several clients, expire independently or outlive a connection. A dispatched operation may outlive its request. | Applications decide sharing, ordering, deadlines, cancellation, capacity and recovery. |
 
-Report the counts separately. At persistent capacity, existing sessions can still call tools within the request limit. At request capacity, refuse excess work without evicting established clients. Keep cancellation, teardown and local status and stop controls usable. Bound pending input and long-lived streams explicitly. Never count a stream as a new persistent client.
+Report the counts separately. At persistent capacity, existing sessions can still call tools within the request limit. At request capacity, refuse excess work without evicting established clients. Cancellation and deletion bypass active request admission. HTTP cancellation still needs space for its POST body before parsing. Local status and stop controls remain independent. Bound pending input and long-lived streams explicitly. Never count a stream as a new persistent client.
+
+**Decision 15.** An explicit `false` disables an individual persistent, request or stream ceiling. Continue tracking usage. Keep input bounds independent.
 
 A strict single-connection policy requires restricting the endpoint to persistent transports. A request limit of one rejects overlapping requests without providing a queue or fairness guarantee. Neither limit identifies people or desktop applications.
 

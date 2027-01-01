@@ -141,9 +141,9 @@ host.accept(Duplex.from({ readable: process.stdin, writable: process.stdout }))
 
 | Option | Contract |
 | --- | --- |
-| `limit` | Required positive integer up to 2,147,483,647. One shared slot per stdio connection and stateful session, including setup. Per-request HTTP uses none. |
+| `limit` | Required. Supply a positive integer up to 2,147,483,647 or `false` for no persistent ceiling. One shared slot per stdio connection and stateful session, including setup. Per-request HTTP uses none. |
 | `stdio` | Defaults to enabled. Set false for an HTTP-only application. |
-| `requestLimit`, `streamLimit` | Independent host-wide caps on active calls (default 64) and subscription or GET streams (16). Excess calls are refused without queuing. Cancellation and session deletion remain available. |
+| `requestLimit`, `streamLimit` | Independent host-wide caps on active calls (default 64) and subscription or GET streams (16). Set either to `false` to disable that ceiling while retaining its counter. Refuse excess requests before dispatch. HTTP cancellation POSTs still require upload capacity. |
 | `maxBytes` | 1 MiB by default, up to 64 MiB. Counts HTTP body bytes or one stdio line excluding LF. Over-limit HTTP returns 413. Over-limit stdio closes the stream. |
 | `pendingLimit`, `pendingBytes` | At most 32 simultaneous HTTP uploads and four times `maxBytes` of unparsed HTTP input by default. Overflow returns 503. Parsed objects, outgoing data and backend memory require separate budgeting. |
 | `create(scope)` | Required synchronous factory returning a fresh SDK v2 `McpServer`. The application controls tools, policy and backend ownership. |
@@ -151,6 +151,8 @@ host.accept(Duplex.from({ readable: process.stdin, writable: process.stdout }))
 | `stdioIdleMs`, `httpIdleMs` | Override the idle interval per transport. Set `stdioIdleMs: false` for quiet relays. Active calls defer idle expiry. Stream lifetime is separate from ordinary calls. |
 | `onOpen(scope)`, `onClose(scope)` | Optional synchronous lifecycle hooks. Open indicates admission, which can precede initialization. Release is once per reservation. Also clean up failed setup. |
 | `onError(phase)` | Optional synchronous diagnostic hook receiving `setup`, `transport` or `cleanup`. Keep hooks short and nonthrowing. |
+
+**Cancellation and retry.** A stdio cancellation releases the matching call or subscription on that connection even when the SDK sends no final response. A refused request receives a busy error on stdio or HTTP 429/503 with a three-second retry hint. The hint applies only to that refused request. Session deletion bypasses request admission. A cancellation POST can receive 503 before parsing. Even HTTP 202 does not confirm that the operation stopped. Keep tracking dispatched work until it settles, particularly writes. Never automatically replay an uncertain operation.
 
 `ClientScope` has a unique `id`, `transport` of `stdio` or `http`, the HTTP `path` or an empty string for stdio, and an `AbortSignal` named `signal`. Release aborts the signal. Track backend work separately until the outcome is known. No call is replayed. The factory receives a `ServerScope` with `lifetime` of `connection` or `request` and an additional `instanceSignal`. Dispose observers on that signal. A discovery probe may be replaced while the connection remains live. Use `signal` for connection-owned resources. Request IDs and request-lifetime scopes cannot identify returning clients. Open and close hooks apply to persistent reservations only.
 
@@ -217,6 +219,8 @@ let settings = try entry.json(named: "Example")
 ~~~
 
 - `ServerRegistration(command:args:)` takes an absolute executable path and a separate array of arguments. It rejects relative commands and embedded NULs. Read `command` and `args` or call `json(named:)` with a nonempty key for a UTF-8 JSON object as `Data`. The caller chooses where to copy or save it. Use `clientJSON(named:)` for a complete `mcpServers` object or `toml(named:omitEmptyArgs:)` for a copyable section. Empty arguments are omitted from TOML by default.
+- Use `try entry.claudeCodeProjectJSON(named: "example")` for a [Claude Code project file](https://code.claude.com/docs/en/mcp#project-scope). It includes an explicit stdio type and rejects environment substitutions in literal commands and arguments. Use letters, digits, hyphens or underscores for Claude Code server names.
+- For opt-in local HTTP, construct `let http = try LoopbackRegistration(port: 8123, path: "/mcp", bearerTokenEnvVar: "EXAMPLE_MCP_TOKEN")`. Supply the actual listener port and an allowed route. The default path is `/mcp`. Use `try http.toml(named: "example")` for Codex or `try http.claudeCodeProjectJSON(named: "example")` for Claude Code. The URL always uses IPv4 loopback. The variable name must be a portable environment identifier. These methods only return snippets. They never read, export or store tokens, write settings or enable a listener.
 - `try ProfileLock(directory: url)` creates or opens a private, owner-only directory under a trusted parent. It rejects symlinks, insecure modes and competing owners. Retain the lock throughout supervision. Deallocation closes the descriptor. Contention throws `ProfileLock.Failure.occupied`.
 - `try ApplicationInstance(file:namespace:reopen:)` claims a stable private lock file on the main actor. Keep the owner alive. A competing launch requests reopening and returns nil. Other failures throw.
 - `ServerSupervisor()` is main-actor isolated. Observe `state`, optional `pid` and assign `onChange` before starting. States are `stopped`, `starting`, `ready`, `stopping`, `failing` and `failed`. A failed launch transitions to `failed`.

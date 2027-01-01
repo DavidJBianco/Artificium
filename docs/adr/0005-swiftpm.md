@@ -11,7 +11,7 @@ Both consumers compile Swift directly. Both own child processes and react to exi
 - **6A.** Distribute shared Swift code as source through Swift Package Manager (SwiftPM). Each application builds its selected products into its own companion. Keep app assembly, signing and installer creation in the application.
 - **6B.** Use one Swift package in the Artificium repository, with a root `Package.swift` and the framework's unified SemVer release tags. Keep the GitHub Release archives for JavaScript and TypeScript. Each application controls its upgrade schedule.
 - **6C.** Offer `ArtificiumDesktop` for native behavior independently of SwiftUI. Add `ArtificiumUI` as an optional library product when a shared view proves useful. The UI may depend on desktop behavior. Keep the reverse dependency out of the package. Neither is required by portable packages or future ports.
-- **6D.** Introduce SwiftPM in Lucerna and Tabula first. Keep Node runtime staging as the first extraction. Before moving either consumer’s Swift build, prove the shared behavior in both reference apps, identify concrete deletions in both products and show a net maintenance benefit. Each consumer change needs separate authorization.
+- **6D.** Introduce SwiftPM in Lucerna and Tabula first. Keep Node runtime staging as the first extraction. Before moving either consumer’s Swift build, prove the shared behavior in both reference apps, document which behavior it aligns and evaluate its cost under [Decision 14](0014-maintenance.md). Each consumer change needs separate authorization.
 
 ## Distribution and qualification
 

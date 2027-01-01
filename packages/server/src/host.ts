@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Transform, type Duplex } from 'node:stream'
 import { once } from 'node:events'
-import { createMcpHandler, isLegacyRequest, isJSONRPCRequest, isJSONRPCResultResponse,
+import { createMcpHandler, isLegacyRequest, isJSONRPCNotification, isJSONRPCRequest, isJSONRPCResultResponse,
   isJSONRPCErrorResponse, SUPPORTED_PROTOCOL_VERSIONS, type McpServer } from '@modelcontextprotocol/server'
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { NodeStreamableHTTPServerTransport, toNodeHandler } from '@modelcontextprotocol/node'
@@ -21,9 +21,9 @@ export interface ServerScope extends ClientScope {
 }
 type Factory = (client: ServerScope) => McpServer
 export interface HostOptions {
-  limit: number
-  requestLimit?: number
-  streamLimit?: number
+  limit: number | false
+  requestLimit?: number | false
+  streamLimit?: number | false
   maxBytes?: number
   pendingBytes?: number
   pendingLimit?: number
@@ -49,6 +49,7 @@ export interface HttpOptions {
 }
 
 const MiB = 1024 * 1024
+const busyMessage = 'Server busy. This request was not started. Try again in a few seconds.'
 function validate(config: HttpOptions) {
   if (typeof config.token !== 'string' || !/^(?=.{32,256}$)[a-zA-Z0-9._~+\/-]+={0,2}$/.test(config.token)) throw Error('Expected a private bearer token')
   const paths = new Set(config.paths ?? ['/mcp'])
@@ -96,10 +97,19 @@ function instance(scope: ClientScope, factory: Factory) {
   } catch (error) { lifetime.abort(); throw error }
 }
 
+function ceiling(value: number | false) {
+  if (value === false) return Infinity
+  if (!Number.isSafeInteger(value) || value < 1 || value > 2147483647) throw RangeError('Invalid connection policy')
+  return value
+}
+
 export function createHost(options: HostOptions) {
-  const { limit, handshakeMs = 10000, idleMs = 300000, stdioIdleMs = idleMs, httpIdleMs = idleMs,
-    requestLimit = 64, streamLimit = 16, pendingLimit = 32, maxBytes = MiB, pendingBytes = 4 * maxBytes } = options
-  if ([limit, requestLimit, streamLimit, pendingLimit, handshakeMs, idleMs, httpIdleMs, stdioIdleMs === false ? 1 : stdioIdleMs,
+  const { handshakeMs = 10000, idleMs = 300000, stdioIdleMs = idleMs, httpIdleMs = idleMs,
+    pendingLimit = 32, maxBytes = MiB, pendingBytes = 4 * maxBytes } = options
+  const limit = ceiling(options.limit)
+  const requestLimit = ceiling(options.requestLimit === undefined ? 64 : options.requestLimit)
+  const streamLimit = ceiling(options.streamLimit === undefined ? 16 : options.streamLimit)
+  if ([pendingLimit, handshakeMs, idleMs, httpIdleMs, stdioIdleMs === false ? 1 : stdioIdleMs,
     maxBytes, pendingBytes].some(n => !Number.isSafeInteger(n) || n < 1 || n > 2147483647)
     || maxBytes > 64 * MiB || pendingBytes < maxBytes) throw RangeError('Invalid connection policy')
   let stopped = false, generation = 0, requests = 0, streams = 0, buffered = 0
@@ -185,12 +195,10 @@ export function createHost(options: HostOptions) {
       const wire = new StdioServerTransport(input, stream, { maxBufferSize: maxBytes + 1 })
       const send = wire.send.bind(wire)
       wire.send = async message => {
-        try { await send(message) } finally {
-          if (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) {
-            const id = message.id
-            if (id != null) { inflight.get(id)?.(); inflight.delete(id) }
-          }
-        }
+        // A cancellation can arrive while the response is waiting for drain.
+        const id = isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message) ? message.id : null
+        const finish = id == null ? undefined : inflight.get(id)
+        try { await send(message) } finally { finish?.() }
       }
       const handle = serveStdio(() => {
         scope.signal.throwIfAborted()
@@ -199,21 +207,33 @@ export function createHost(options: HostOptions) {
           slot.ready()
           return server
         } catch (error) { release(); throw error }
-      }, { transport: wire, onerror: () => { options.onError?.('transport') } })
+      }, { transport: wire, maxSubscriptions: streamLimit, onerror: () => { options.onError?.('transport') } })
       const receive = wire.onmessage!
       wire.onmessage = message => {
         if (scope.signal.aborted) return
         if (stream.writableNeedDrain && stream.writableLength > maxBytes) { release(); return }
-        if (isJSONRPCRequest(message)) {
+        // Cancelled calls and closed subscriptions may never produce a final response.
+        // Pass cancellation through to the SDK even if the request has already ended.
+        if (isJSONRPCNotification(message) && message.method === 'notifications/cancelled') {
+          const id = message.params?.requestId
+          if (typeof id === 'string' || typeof id === 'number') inflight.get(id)?.()
+        } else if (isJSONRPCRequest(message)) {
           if (inflight.has(message.id)) { release(); return }
           const subscription = message.method === 'subscriptions/listen'
           const end = admit(subscription)
           if (!end) {
-            void send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: 'Server busy' } }).catch(release)
+            void send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: busyMessage } }).catch(release)
             return
           }
           const idle = subscription ? undefined : slot.busy()
-          inflight.set(message.id, () => { end(); idle?.() })
+          const id = message.id
+          const finish = () => {
+            if (inflight.get(id) !== finish) return
+            inflight.delete(id)
+            end()
+            idle?.()
+          }
+          inflight.set(id, finish)
         }
         receive(message)
       }
@@ -259,11 +279,15 @@ export function createHost(options: HostOptions) {
     attached = true
     async function route(req: IncomingMessage, res: ServerResponse) {
       const epoch = generation
-      const reject = (status: number) => {
+      const reject = (status: number, busy = false) => {
         if (res.headersSent || res.destroyed) return res.destroy()
         req.resume()
         if (status === 401) res.setHeader('WWW-Authenticate', 'Bearer')
-        res.writeHead(status, { 'cache-control': 'no-store', connection: 'close' }).end()
+        if (busy) {
+          res.setHeader('Retry-After', '3')
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        }
+        res.writeHead(status, { 'cache-control': 'no-store', connection: 'close' }).end(busy ? busyMessage : undefined)
       }
       if (stopped) return reject(503)
       const headers = req.headers
@@ -282,12 +306,13 @@ export function createHost(options: HostOptions) {
       let body: Awaited<ReturnType<typeof parse>>
       if (method === 'POST') {
         if (headers['content-type']?.split(';')[0]?.trim() !== 'application/json') return reject(415)
-        if (uploads.size >= pendingLimit) return reject(503)
+        if (uploads.size >= pendingLimit) return reject(503, true)
         uploads.add(res)
         const deadline = setTimeout(() => res.destroy(), handshakeMs)
         try { body = await parse(req) }
         catch (error) {
-          return reject(error instanceof RangeError ? 413 : error instanceof Error && error.message === 'busy' ? 503 : 400)
+          if (error instanceof Error && error.message === 'busy') return reject(503, true)
+          return reject(error instanceof RangeError ? 413 : 400)
         } finally { clearTimeout(deadline); uploads.delete(res) }
       }
       const metadata = new Headers()
@@ -313,12 +338,12 @@ export function createHost(options: HostOptions) {
         !SUPPORTED_PROTOCOL_VERSIONS.includes(body.params?.protocolVersion) ||
         (version !== undefined && version !== body.params.protocolVersion))) return reject(400)
 
-      // Session deletion and cancellation must still work under load.
+      // Control messages bypass active admission only after any upload is parsed.
       const control = method === 'DELETE' || body?.method === 'notifications/cancelled' ||
         body?.method === 'notifications/initialized' || (method === 'POST' && body?.method === undefined)
       const stream = method === 'GET' || (!older && body?.method === 'subscriptions/listen')
       const end = control ? () => {} : admit(stream)
-      if (!end) return reject(capacityStatus)
+      if (!end) return reject(capacityStatus, true)
       const idle = !control && !stream ? session?.slot.busy() : undefined
       const abort = new AbortController()
       const finish = () => {
@@ -352,7 +377,7 @@ export function createHost(options: HostOptions) {
         return
       }
       const slot = reserve('http', path)
-      if (!slot) return reject(capacityStatus)
+      if (!slot) return reject(capacityStatus, true)
       const { scope, release } = slot
       let key: string | undefined
       try {

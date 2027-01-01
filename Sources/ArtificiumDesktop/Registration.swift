@@ -47,6 +47,20 @@ public final class ProfileLock {
     deinit { close(descriptor) }
 }
 
+private func tomlQuote(_ value: String) throws -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.withoutEscapingSlashes]
+    return String(decoding: try encoder.encode(value), as: UTF8.self)
+        .replacingOccurrences(of: "\u{7f}", with: "\\u007F")
+}
+
+private func codeProject(name: String, configuration: [String: Any]) throws -> Data {
+    guard name.range(of: #"\A[A-Za-z0-9_-]+\z"#, options: .regularExpression) != nil
+    else { throw CocoaError(.fileWriteInvalidFileName) }
+    return try JSONSerialization.data(withJSONObject: ["mcpServers": [name: configuration]],
+                                       options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+}
+
 public extension ServerRegistration {
     func clientJSON(named name: String) throws -> Data {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -59,17 +73,47 @@ public extension ServerRegistration {
     func toml(named name: String, omitEmptyArgs: Bool = true) throws -> String {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw CocoaError(.fileWriteInvalidFileName) }
-        func quote(_ value: String) throws -> String {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.withoutEscapingSlashes]
-            return String(decoding: try encoder.encode(value), as: UTF8.self)
-                .replacingOccurrences(of: "\u{7f}", with: "\\u007F")
-        }
-        var snippet = try "[mcp_servers." + quote(name) + "]\ncommand = " + quote(command) + "\n"
+        var snippet = try "[mcp_servers." + tomlQuote(name) + "]\ncommand = " + tomlQuote(command) + "\n"
         if !args.isEmpty || !omitEmptyArgs {
-            snippet += "args = [" + (try args.map(quote)).joined(separator: ", ") + "]\n"
+            snippet += "args = [" + (try args.map(tomlQuote)).joined(separator: ", ") + "]\n"
         }
         return snippet
+    }
+
+    /// Claude Code expands environment references even in literal paths and arguments.
+    func claudeCodeProjectJSON(named name: String) throws -> Data {
+        guard !([command] + args).contains(where: { $0.contains("${") })
+        else { throw CocoaError(.fileWriteInvalidFileName) }
+        return try codeProject(name: name, configuration: ["type": "stdio", "command": command, "args": args])
+    }
+}
+
+/// Copy-only Streamable HTTP snippets. The caller supplies a variable name, never a credential.
+public struct LoopbackRegistration {
+    private let endpoint: String
+    private let variable: String
+
+    public init(port: Int, path: String = "/mcp", bearerTokenEnvVar: String) throws {
+        guard (1...65535).contains(port),
+              path.range(of: #"\A/[A-Za-z0-9_/-]+\z"#, options: .regularExpression) != nil,
+              bearerTokenEnvVar.range(of: #"\A[A-Za-z_][A-Za-z0-9_]*\z"#, options: .regularExpression) != nil
+        else { throw CocoaError(.fileWriteInvalidFileName) }
+        endpoint = "http://127.0.0.1:\(port)\(path)"
+        variable = bearerTokenEnvVar
+    }
+
+    public func toml(named name: String) throws -> String {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { throw CocoaError(.fileWriteInvalidFileName) }
+        return try "[mcp_servers." + tomlQuote(name) + "]\nurl = " + tomlQuote(endpoint)
+            + "\nbearer_token_env_var = " + tomlQuote(variable) + "\n"
+    }
+
+    public func claudeCodeProjectJSON(named name: String) throws -> Data {
+        try codeProject(name: name, configuration: [
+            "type": "http", "url": endpoint,
+            "headers": ["Authorization": "Bearer ${\(variable)}"]
+        ])
     }
 }
 

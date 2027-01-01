@@ -133,4 +133,4 @@ Neither suite here demonstrates cross-product replacement and removal, framework
 | Defer | DMG mount and cleanup boilerplate | Equivalent boilerplate in package and installer jobs | Share a checklist first. Extract functions only after native failures show a stable common sequence. Keep product assertions and signing policy. |
 | Keep local | Host compatibility, Go login, scraping, browser bundling, UI viewers and session protection | Browser module, permission and write checks, workspace, storage, PDFKit and adapter publication | No interchangeable behavior. A shared plugin system would add another contract to maintain. |
 
-The [roadmap](roadmap.md) makes later extractions conditional on demonstrated savings and keeps platform work separate from visual redesign.
+The [roadmap](roadmap.md) makes later extractions conditional on demonstrated consistency or maintenance benefits and keeps platform work separate from visual redesign.
