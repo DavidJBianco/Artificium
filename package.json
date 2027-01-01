@@ -13,7 +13,7 @@
     "test:runtime": "node scripts/runtime.mjs",
     "build:apps": "npm run build && node scripts/build.mjs",
     "test:apps": "node tests/integration/installed.mjs",
-    "build": "tsc -p packages/server"
+    "build": "tsc -p packages/server && tsc -p packages/clients"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",

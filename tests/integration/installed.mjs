@@ -3,6 +3,7 @@ import { spawn, execFileSync, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { mkdtemp, mkdir, rm, readFile, writeFile, access, realpath, stat } from 'node:fs/promises'
+import { parse } from '@decimalturn/toml-patch'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -65,7 +66,8 @@ async function expectState(app, state, command, visible = true) {
     const owner = execFileSync('ps', ['-p', String(event.pid), '-o', 'ppid=,command='], { encoding: 'utf8' })
     const match = owner.trim().match(/^(\d+)\s+(.+\/MacOS\/node) (.+\/server\.mjs)( --http)?$/)
     assert.ok(match, 'Expected bundled Node and server entry point')
-    assert.equal(Boolean(match[4]), ['http', 'clients', 'replace'].includes(command))
+    if (command === 'http') app.http = true
+    assert.equal(Boolean(match[4]), app.http)
     assert.equal(Number(match[1]), app.shell.pid)
     assert.equal(await realpath(match[2]), await realpath(actual.command))
     assert.equal(await realpath(match[3]), await realpath(join(app.bundle, 'Contents/Resources/server.mjs')))
@@ -96,10 +98,15 @@ async function reopen(app, state) {
   refused(app)
 }
 
-async function launch(app) {
+function startShell(app) {
+  app.http = false
   app.shell = spawn(app.executable, ['--drive-ui'], { cwd, env, stdio: ['pipe', 'pipe', 'inherit'] })
   app.exit = once(app.shell, 'exit')
   app.events = createInterface({ input: app.shell.stdout })[Symbol.asyncIterator]()
+}
+
+async function launch(app) {
+  startShell(app)
   if (app.name === 'Lucerna') {
     await expectState(app, 'waiting')
     await reopen(app, 'waiting')
@@ -114,8 +121,8 @@ async function read(app, client) {
   assert.deepEqual(reply.content, [{ type: 'text', text: app.text }])
 }
 
-async function connect(app, modern = false) {
-  const registered = JSON.parse(await readFile(registrations))[app.name]
+async function connect(app, modern = false, generated) {
+  const registered = generated ?? JSON.parse(await readFile(registrations))[app.name]
   assert.deepEqual(registered, app.registered)
   const transport = new StdioClientTransport({ ...registered, env, cwd, stderr: 'inherit' })
   const client = new Client({ name: 'fixture', version: '1.0.0' },
@@ -215,10 +222,11 @@ async function exerciseHttp(app) {
   } else {
     const list = async () => (await client.listTools()).tools.map(t => t.name)
     assert.ok(!(await list()).includes('create_note'))
-    const guide = await call(stdio.client, 'get_skill', { name: 'review' })
+    const guide = await call(stdio.client, 'get_skill', { skill: 'review' })
     const resource = await client.readResource({ uri: 'guide://tabula/review' })
     assert.equal(guide.content[0].text, resource.contents[0].text)
-    assert.match((await call(client, 'get_skill', { name: 'editing' })).content[0].text, /access/)
+    const editing = { skill: 'workspace.edit' }
+    assert.ok((await call(client, 'get_skill', editing)).isError)
     const notified = Promise.withResolvers()
     modern.setNotificationHandler('notifications/tools/list_changed', () => notified.resolve())
     const sub = await modern.listen({ toolsListChanged: true })
@@ -226,6 +234,10 @@ async function exerciseHttp(app) {
     await bounded(notified.promise, 'workspace notification')
     await sub.close()
     assert.ok((await list()).includes('create_note'))
+    const help = await call(modern, 'get_skill', editing)
+    assert.deepEqual(help.structuredContent, editing)
+    assert.match(help.content[0].text, /access/)
+    assert.equal(help.content[0].text, (await client.readResource({ uri: 'guide://tabula/editing' })).contents[0].text)
     await call(client, 'create_note', { text: 'Shared note' })
     assert.match((await call(stdio.client, 'list_notes')).content[0].text, /Shared note/)
     assert.match((await call(modern, 'list_notes')).content[0].text, /Shared note/)
@@ -240,6 +252,8 @@ async function exerciseHttp(app) {
     clients.delete(east)
     await call(client, 'simulate_workspace', { mode: 'read' })
     assert.ok(!(await list()).includes('create_note'))
+    assert.ok((await call(stdio.client, 'get_skill', editing)).isError)
+    await assert.rejects(client.readResource({ uri: 'guide://tabula/editing' }))
     const stale = await call(stdio.client, 'create_note', { text: 'Forbidden' })
       .catch(error => { assert.match(error.message, /disabled|not found|unavailable/i); return { isError: true } })
     assert.ok(stale.isError)
@@ -299,25 +313,70 @@ async function survivingServer(app) {
   }
 }
 
-async function exercise(app) {
-  await launch(app)
-  if (app.name === 'Tabula') {
-    await checkBridge(false)
-    const sample = join(home, '.artificium-tabula/sample-client.json')
-    const original = '{"Other":{"args":[],"command":"/fixture"}}'
-    await writeFile(sample, original)
-    for (let i = 0; i < 2; i++) {
-      assert.equal((await expectState(app, 'ready', 'configure')).setup, 'Configured')
-      assert.deepEqual(JSON.parse(await readFile(sample)).Tabula, app.registered)
+async function exerciseSetup(app, http) {
+  const profile = join(home, '.artificium-' + app.name.toLowerCase())
+  const fixtures = join(profile, 'Fixtures')
+  const action = async (command, expected) => assert.equal((await expectState(app, 'ready', command)).setup, expected)
+  for (const [target, path] of [
+    ['codex', '.codex/config.toml'], ['claude-code', 'Project/.mcp.json'],
+    ['claude-desktop', 'Library/Application Support/Claude/claude_desktop_config.json']
+  ]) {
+    if (http && target === 'claude-desktop') continue
+    const file = join(fixtures, path)
+    await action(target + (http ? '-http' : ''), 'Missing')
+    await action('configure', 'Configured')
+    await action('configure', 'Configured')
+    const text = await readFile(file, 'utf8')
+    const entry = (target === 'codex' ? parse(text).mcp_servers : JSON.parse(text).mcpServers)[app.name]
+    if (http) {
+      const { url, token } = JSON.parse(await readFile(join(profile, 'http.json')))
+      assert.ok(!text.includes(token))
+      assert.equal(entry.url, url)
+      const variable = app.name.toUpperCase() + '_TOKEN'
+      if (target === 'codex') assert.equal(entry.bearer_token_env_var, variable)
+      else assert.equal(entry.headers.Authorization, 'Bearer ${' + variable + '}')
+    } else {
+      await disconnect(await connect(app, false, { command: entry.command, args: entry.args }))
     }
-    assert.equal((await expectState(app, 'ready', 'remove')).setup, 'Removed')
-    assert.equal(await readFile(sample, 'utf8'), original)
-    for (const conflict of ['{', '{"Tabula":{"args":[],"command":"/manual"}}']) {
-      await writeFile(sample, conflict)
-      assert.equal((await expectState(app, 'ready', 'configure')).setup, 'Check settings')
-      assert.equal(await readFile(sample, 'utf8'), conflict)
+    await action('remove', 'Removed')
+    if (target === 'claude-desktop') {
+      for (const conflict of ['{', JSON.stringify({ mcpServers: { [app.name]: { command: '/manual' } } })]) {
+        await writeFile(file, conflict)
+        await action(target, conflict === '{' ? 'Check settings' : 'Different')
+        assert.equal(await readFile(file, 'utf8'), conflict)
+      }
+      await rm(file)
     }
   }
+}
+
+async function awaitMarker(marker) {
+  for (let n = 0; n < 100; n++) {
+    if (await access(marker).then(() => true, () => false)) return
+    await delay(50)
+  }
+  assert.fail('Owner barrier not reached')
+}
+
+async function exercise(app) {
+  const profile = join(home, '.artificium-' + app.name.toLowerCase())
+  await mkdir(profile, { recursive: true, mode: 0o700 })
+  const starting = join(profile, 'hold-start')
+  await writeFile(starting, '')
+  try {
+    startShell(app)
+    if (app.name === 'Lucerna') {
+      await expectState(app, 'waiting')
+      await reopen(app, 'waiting')
+      app.shell.stdin.write('toggle\n')
+    }
+    await awaitMarker(join(profile, 'starting'))
+    duplicate(app)
+    refused(app)
+  } finally { await rm(starting, { force: true }) }
+  await expectState(app, 'ready')
+  if (app.name === 'Tabula') await checkBridge(false)
+  await exerciseSetup(app, false)
   await assert.rejects(access(join(home, '.artificium-' + app.name.toLowerCase(), 'http.json')), { code: 'ENOENT' })
   const first = await connect(app)
   await disconnect(await connect(app, true))
@@ -333,17 +392,28 @@ async function exercise(app) {
   refused(app)
   await survivingServer(app)
   await expectState(app, 'ready', 'http')
+  await exerciseSetup(app, true)
   await exerciseHttp(app)
   process.kill(app.pid, 'SIGKILL')
   await expectState(app, 'failed')
   refused(app)
   await quit(app)
   await launch(app)
-  app.shell.kill('SIGKILL')
-  await bounded(app.exit, 'owner death')
-  await gone(app.pid)
+  const hold = join(profile, 'hold')
+  const old = app.pid
+  await writeFile(hold, '')
+  try {
+    app.shell.kill('SIGKILL')
+    await bounded(app.exit, 'owner death')
+    await awaitMarker(join(profile, 'draining'))
+    startShell(app)
+    if (app.name === 'Lucerna') await expectState(app, 'waiting')
+    await expectState(app, 'failed', app.name === 'Lucerna' ? 'toggle' : undefined)
+    await disconnect(await connect(app))
+  } finally { await rm(hold, { force: true }) }
+  await gone(old)
   refused(app)
-  await launch(app)
+  await expectState(app, 'ready', 'toggle')
 }
 
 async function replaceWhileServing(app, peer) {

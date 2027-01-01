@@ -31,6 +31,7 @@ Use Node 24 for development and npm workspaces for local builds. Start with a ro
 | Path | Purpose |
 | --- | --- |
 | `packages/build/` | Initial build-only package for runtime staging. Test its packed interface on Node 22 and 24. |
+| `packages/clients/` | Optional Node settings editor with JSON and TOML dependencies. No dependency on the host or UI. |
 | `packages/server/` | TypeScript host and catalog with SDK v2 peers. |
 | `Sources/ArtificiumDesktop/` | SwiftPM behavior library with no AppKit or SwiftUI dependency. |
 | `apps/lucerna/` and `apps/tabula/` | Independent reference apps. Each has its own SwiftPM manifest, startup choice, synthetic tool and installer. |
@@ -61,7 +62,7 @@ Lucerna and Tabula are independent applications in the Artificium repository. Ea
 | Transports | Stdio and a standalone loopback MCP listener with a padded Base64 bearer | Target-bound stdio and an app-owned loopback listener with a hexadecimal bearer, named routes and independent WebSocket upgrades |
 | Cross-request state | Private continuation handles for the reader and viewer, invalidation on account change | Explicit workspace selection and authorization at dispatch, independent of client lifetime |
 | Capabilities | Typed document listing, search and reading with structured results and an interactive MCP App viewer | Note listing, creation and updates, context-dependent discovery, embedded and file-backed Markdown skills and resources |
-| Client setup | Generate copyable registrations | Generate, inspect, update and remove registrations in disposable settings |
+| Client setup | Copy registrations and exercise automatic setup with disposable profiles | Use the same editor in a separate profile with independent client keys |
 | Failure cases | Locked substitute store, worker loss, expired scope and inaccessible viewer handles | Disconnection, context switch, partial completion and a committed write with a lost response |
 
 Share synthetic data, simulators, local test clients and installer drivers. Keep them outside the framework dependency graph. A test driver can trigger a backend failure or observe a child exit. It must never supply the lifecycle, registration or connection behavior under test. As helpers become available, replace temporary app wiring through public interfaces. Keep the examples small enough to serve as developer examples.

@@ -46,6 +46,36 @@ final class DesktopTests: XCTestCase {
     }
 
     @MainActor
+    func testStopDuringStartupAndLateCallbacks() async throws {
+        let owner = ServerSupervisor()
+        var previous: UUID?
+        for attempt in 0...1 {
+            let stopped = expectation(description: "stopped")
+            owner.onChange = { if $0 == .stopped { stopped.fulfill() } }
+            let stale = previous
+            owner.start(executable: URL(fileURLWithPath: "/bin/cat"), arguments: [],
+                        directory: FileManager.default.temporaryDirectory, environment: [:])
+            let current = try XCTUnwrap(owner.generation)
+            previous = current
+            if let stale {
+                XCTAssertNotEqual(current, stale)
+                owner.reportReady(generation: stale)
+                XCTAssertFalse(owner.send(Data([1]), generation: stale))
+                XCTAssertEqual(owner.state, .starting)
+                owner.reportReady(generation: current)
+                XCTAssertEqual(owner.state, .ready)
+            } else { XCTAssertEqual(attempt, 0) }
+            owner.stop()
+            owner.reportReady(generation: current)
+            XCTAssertEqual(owner.state, .stopping)
+            await fulfillment(of: [stopped], timeout: 8)
+            XCTAssertNil(owner.pid)
+            XCTAssertNil(owner.failure)
+        }
+        owner.onChange = nil
+    }
+
+    @MainActor
     func testLifecycle() async {
         let owner = ServerSupervisor()
         let url = FileManager.default.temporaryDirectory

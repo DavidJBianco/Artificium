@@ -16,7 +16,7 @@ export async function pack(component = 'build') {
   await mkdir(out, { recursive: true })
   const directory = join('packages', component)
   const files = component === 'build' ? ['README.md', 'archive.mjs', 'index.mjs'] :
-    ['index', 'catalog', 'host', 'ownership'].flatMap(module => ['dist/' + module + '.js', 'dist/' + module + '.d.ts'])
+    (component === 'clients' ? ['index'] : ['index', 'catalog', 'host', 'ownership']).flatMap(module => ['dist/' + module + '.js', 'dist/' + module + '.d.ts'])
   const inputs = ['LICENSE', ...files, 'package.json'].sort()
   for (const input of inputs) {
     const path = join(directory, input)
@@ -53,15 +53,16 @@ export async function withPackage(file, check) {
   }
 }
 
-export async function installServer(id, dir, file) {
+export async function installServer(id, dir, file, clientsFile) {
   const { copyFile } = await import('node:fs/promises')
   const src = join('apps', id)
   const files = id === 'lucerna' ? ['reader.mjs'] : ['review.md', 'headless.mjs', 'listener.mjs']
   for (const name of ['package.json', 'package-lock.json', 'app.mjs', 'model.mjs', ...files]) {
     await copyFile(join(src, name), join(dir, name))
   }
+  await copyFile('apps/support/setup.mjs', join(dir, 'setup.mjs'))
   npm(['ci', '--omit=dev'], dir)
-  npm(['install', '--no-save', file], dir)
+  npm(['install', '--no-save', file, clientsFile], dir)
   npm(['ls', '--all'], dir)
   const model = await import(pathToFileURL(join(dir, 'model.mjs')))
   const controller = new AbortController()
@@ -73,10 +74,11 @@ export async function installServer(id, dir, file) {
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
   await withPackage(await pack())
   const file = await pack('server')
+  const clientsFile = await pack('clients')
   for (const id of ['lucerna', 'tabula']) {
     const dir = await mkdtemp(join(tmpdir(), 'Packed server é '))
     try {
-      await installServer(id, dir, file)
+      await installServer(id, dir, file, clientsFile)
       if (id === 'tabula') {
         const { Client } = await import('@modelcontextprotocol/client')
         const { StdioClientTransport } = await import('@modelcontextprotocol/client/stdio')

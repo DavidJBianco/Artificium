@@ -1,6 +1,6 @@
 # Artificium product requirements
 
-**Status** — Requirements and accepted architecture decisions through Decision 16, including mixed MCP support, admission and ownership. Windows and Linux targets are provisional. Detailed milestones remain proposals unless explicitly accepted. This document describes intended behavior. It makes no claim of shipped platform support.
+**Status** — Requirements and accepted architecture decisions through Decision 18 (distribution remains deferred), including mixed MCP support, admission and ownership. Windows and Linux targets are provisional. Detailed milestones remain proposals unless explicitly accepted. This document describes intended behavior. It makes no claim of shipped platform support.
 
 ## Purpose
 
@@ -44,7 +44,7 @@ The desktop layer should support startup, shutdown, server supervision, status r
 
 Use the [official TypeScript MCP SDK v2 only](adr/0002-sdk.md) for protocol handling. Artificium provides no v1 compatibility layer. Use MCP Apps v2 for optional viewers. Provide thin TypeScript helpers and allow direct SDK access for advanced capabilities. Follow [Decision 9](adr/0009-mixed-mcp.md). Serve both MCP generations concurrently over stdio and on one optional authenticated loopback HTTP endpoint. Support session-based 2025-11-25 and per-request 2026-07-28 HTTP through the SDK. [Decision 12](adr/0012-transport-selection.md) allows independent stdio, stateful or stateless older HTTP and modern per-request HTTP. Restrict protocols where state or identity requires it. Preserve working client integrations across SDK upgrades unless the maintainer approves a specific regression. Preserve host and origin validation, existing client commands, public tool names, schemas, results, errors and resource URIs during migration.
 
-Client setup helpers should support generating configuration and, where the app offers it, updating registrations safely. Preserve unrelated settings. Detect malformed configuration and conflicting edits before writing. Keep secrets out of diagnostics.
+Under Decision 18, offer copyable settings and optional automatic configuration with explicit review per client. Default to stdio. Allow authenticated loopback HTTP for compatible coding clients when enabled by the product. Keep scopes separate and give users control over transport changes and removal. Preserve unrelated settings. Detect malformed configuration and conflicting edits before writing. Keep secrets out of diagnostics.
 
 **Acceptance** — A local test client can connect, discover, invoke and disconnect for each supported transport and revision. Require initialization only for revisions that use it. Invalid inputs produce actionable errors. Unauthorized HTTP requests fail. Updating one registration preserves other entries and a failed update leaves the original file usable.
 

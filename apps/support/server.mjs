@@ -14,6 +14,16 @@ const path = endpoint()
 const library = name === 'Lucerna'
 const commands = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
 if (library && (await commands.next()).value !== 'library synthetic') throw Error('Missing startup configuration')
+// The installed test can pause an owned child during startup or EOF shutdown.
+async function barrier(hold, marker) {
+  if (process.env.ARTIFICIUM_FIXTURE !== '1' || !lstatSync(hold, { throwIfNoEntry: false })) return
+  writeFileSync(marker, '', { flag: 'wx', mode: 0o600 })
+  for (let n = 0; n < 400 && lstatSync(hold, { throwIfNoEntry: false }); n++) {
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  rmSync(marker, { force: true })
+}
+await barrier('hold-start', 'starting')
 const lock = library ? undefined : await claimServerLock(resolve('server.lock'))
 if (!library && !lock) throw Error('Workspace server busy')
 if (lock) process.once('exit', () => lock.close())
@@ -76,4 +86,5 @@ for await (const command of commands) {
   if (library && command === 'status') process.stdout.write('clients ' + host.count + '\n')
   if (library && command === 'replace') { host.invalidate(); process.stdout.write('replaced\n') }
 }
+await barrier('hold', 'draining')
 await stop()

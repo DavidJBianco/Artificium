@@ -15,6 +15,23 @@
 | Concordium `dev` | `32ed4dceeebdd9ef179d102ce476c2207b036e5f` · `0.8.0-alpha.2` |
 | Artificium baseline | `9cfcf0c` was the first draft. The [current candidate](#1-establish-parity-and-trial-node-staging) requires a new source pin and verified archives. |
 
+## Retest the current trial
+
+Resume the in-progress migration. Preserve the working tree, including unrelated roadmap changes and any untracked tests. Capture the previous trial and lock in private scratch storage for comparison and rollback. Use the [shared retest checklist](#shared-retest-checklist) and record results in the existing local feedback document. The original first-pass sequence below is a reference for reruns.
+
+- Test the [custom guide contract](api-guide.md#checkcatalog-and-registercatalog) against the existing SDK registration. Compare exact IDs, resource names, descriptions, `{ skill }` enum order, annotations, replies, lazy loading and fingerprints. Check adapter change and revocation over both stdio and HTTP generations. Preserve the local version if parity fails.
+- Keep strict input schemas, including empty discovery objects, and test extensible outputs at each nested level with validating clients. Simulate a committed write with an invalid reply and ensure no replay. Keep generated prose, permissions and business rules local.
+- Retain the existing stateless policy and GM bridge. Recheck upload saturation, cancellation, target binding, simultaneous calls, stdio stalls and recovery. Preserve deliberately unlimited ceilings with explicit `false` where applicable. Keep the separate server and configuration-writer lock during setup.
+- Give known startup failures distinct stable child exit codes and verify redacted diagnostics before retrying the Swift supervisor. Preserve the existing menu and sidebar. Compare polling, stop during startup, duplicate launch, restart and owner death. Restore local supervision if the signals are insufficient. Run the companion, menu, module and installed checks below.
+
+## Shared retest checklist
+
+1. Verify the [archive table](#1-establish-parity-and-trial-node-staging), both installer records and the source revision from the handoff. Copy the packages to a **new ignored directory named for the revision**. Avoid stale same-version npm cache entries. Install from that directory, inspect lockfile integrity and compare installed contents with the archives after a clean install. Keep the staging dependency build-only. The server and optional editor are runtime dependencies. Include both parser licenses. No shared dependency pin or release is required for local trials.
+2. Exercise repeated cancellation, overload with a refused call and recovery on the same connection. Verify HTTP cancellation at upload capacity separately. Check a slow but recovering stdio reader and a stalled peer without additional input. Keep product-specific backend limits and uncertain-write safeguards intact.
+3. Trial [automatic setup](api-guide.md#automatic-client-configuration) in the existing native UI with **synthetic profiles only**. Preserve copy and existing keys, executable, arguments and client scope. Offer Codex, Claude Desktop and an explicitly selected Claude Code project. Default to stdio. Only offer HTTP for Codex and Claude Code with opt-in, reachable authenticated loopback and independent token delivery. Exercise the variable reference with synthetic tokens. Report any credential-delivery gap and leave that choice unavailable in normal use until resolved.
+4. Show the path, key, scope, transport and intended change. Test missing, configured, conflict, separately approved replacement, stale review, malformed input, backup failure and exact removal. Preserve other entries, comments and user edits. Exercise the installed command and verify safe removal after a transport change. Keep client settings and backups out of Git and logs. Never use real AI clients, accounts, live services, personal settings or production signing.
+5. Verify development and installed copies independently. Rehearse rollback per component in scratch storage. Update existing feedback IDs with source revision, digests, commands, evidence, blockers and adopt, narrow or defer recommendations. Report where behavior is more consistent, what duplication remains and why. Leave feedback untracked. Do not commit, push, publish, change Artificium or touch the other product.
+
 ## Local feedback only
 
 Maintain **`test-output/artificium-feedback.md`** in the original Concordium checkout so both agents can find it, even if code moves to a worktree. Keep it outside any scratch directory you delete. Reopen the existing file when resuming. Before creating it, and again before each handoff, run these commands in that checkout.
@@ -62,9 +79,10 @@ npm run test:installer
 | Archive | SHA-256 |
 | --- | --- |
 | `artificium-build-0.1.0.tgz` | `4071a9d2e9abe52664cc90751fbb21ebc05266d4a98983f610b7817bc4ed6530` |
-| `artificium-server-0.1.0.tgz` | `a728b5861fcdb43e672afa12de792d70575bfb979c5c29e88b7eca5bbe85d7ea` |
+| `artificium-server-0.1.0.tgz` | `b2b9866281f99f31cd1607e6bfd14a9e04ba3d74de0b086a4ef091095bd1f3dc` |
+| `artificium-clients-0.1.0.tgz` | `4eadf73cef85ec41643c86589aa39762c3b1d078484cc12829e75673c33fa49d` |
 
-Copy the verified build archive into ignored `test-output/artificium-trial/` in the trial worktree. Install it there from the Concordium root with `npm install --save-dev ./test-output/artificium-trial/artificium-build-0.1.0.tgz`. Inspect the lock diff and repeat `npm ci`. Keep local archive references and trial locks out of commits. Never depend on a sibling source tree at build or run time.
+Copy the verified archives into an ignored revision-specific trial directory as described above. From Concordium install the build helper with `npm install --save-dev "$trial/artificium-build-0.1.0.tgz"` using that directory for `trial`. Inspect the lock diff and repeat `npm ci`. Keep local archive references and trial locks out of commits. Never depend on a sibling source tree at build or run time.
 
 Replace only the extraction, copy and verification portion of `installRuntime` in `scripts/package-macos.mjs`. Keep Concordium's archive acquisition, cache, digest and version pins. Call [`stageNode`](api-guide.md#stagenode) with the absolute archive path, existing private scratch parent, Darwin arm64 target and destinations `MacOS/node` and `Resources/Node-LICENSE.txt`. Copy the two verified files into the already populated `Contents` tree. Replacing that tree would discard app resources.
 

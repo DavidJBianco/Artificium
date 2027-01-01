@@ -512,3 +512,119 @@ test('typed tools transform once and embedded guides are only loaded on demand',
   assert.equal(result.content[0].text, 'Embedded help')
   assert.equal(reads, 1)
 })
+
+for (const behavior of ['resume', 'timeout', 'overflow']) {
+  test('stdio blocked output ' + behavior + ' independent of input and peers', { timeout: 5000 }, async t => {
+    const size = 2 * 1024 * 1024
+    const host = createHost({ limit: 2, maxBytes: 1024, stdioIdleMs: false,
+      stdioOutputBytes: size + 4096, stdioWriteMs: behavior === 'timeout' ? 100 : 2000, create })
+    t.after(() => host.close())
+    const peer = await stdioClient(t, host, 'legacy')
+    const stalled = Promise.withResolvers(), resumed = Promise.withResolvers()
+    const stream = new Duplex({ read() {}, write(data, _, done) {
+      const { id } = JSON.parse(data)
+      if (id === 2) {
+        assert.ok(data.length > size)
+        stalled.resolve(done)
+      } else {
+        done()
+        if (id === 3) resumed.resolve()
+      }
+    } })
+    host.accept(stream, scope => {
+      const server = create(scope)
+      server.registerTool('big', {}, () => ({ content: [{ type: 'text', text: 'a'.repeat(size) }] }))
+      return server
+    })
+    const send = msg => stream.push(JSON.stringify(msg) + '\n')
+    const big = { jsonrpc: '2.0', method: 'tools/call', id: 2, params: { name: 'big', arguments: {} } }
+    send(init)
+    send(big)
+    const unblock = await stalled.promise
+    const closed = once(stream, 'close')
+    if (behavior === 'resume') {
+      send({ ...list, id: 3 })
+      await wait(20)
+      assert.ok(!stream.destroyed)
+      unblock()
+      await resumed.promise
+      stream.push(null)
+    } else if (behavior === 'overflow') send({ ...big, id: 3 })
+    await closed
+    assert.equal(host.count, 1)
+    assert.equal(host.activeRequests, 0)
+    assert.equal(await call(peer), '-connection')
+  })
+}
+
+for (const mode of ['legacy', pin]) {
+  test('guide contract and checked refresh ' + (mode.pin ?? mode), async t => {
+    const { registerCatalog, checkCatalog, defineTool } = await import('artificium-server')
+    let allowed = true, reads = 0
+    const updates = new Set()
+    const guide = { id: 'group.one', name: 'One', uri: 'guide://fixture/one', description: 'Exact text',
+      available: () => allowed, read() { reads++; return 'One page' } }
+    const catalog = {
+      tools: [], guides: [guide, { id: 'two', name: 'Two', uri: 'guide://fixture/two', description: 'Two',
+        read: () => 'Second page' }], guideTool: 'get',
+      guideContract: (ids, read) => defineTool({ name: 'get', description: 'Help',
+        annotations: { readOnlyHint: true }, inputSchema: z.strictObject({ skill: z.enum(ids) }),
+        outputSchema: z.strictObject({ text: z.string() }),
+        run: ({ skill }) => ({ content: [], structuredContent: { text: read(skill) } }) })
+    }
+    assert.throws(() => checkCatalog({ ...catalog, guides: [guide, { ...guide, name: 'x', uri: 'guide://x' }] }))
+    const { connect, host } = await setup(t, { limit: 2, create(scope) {
+      const server = create(scope)
+      const update = registerCatalog(server, catalog)
+      updates.add(update)
+      scope.instanceSignal.addEventListener('abort', () => updates.delete(update), { once: true })
+      return server
+    } })
+    const clients = [await stdioClient(t, host, mode), (await connect(mode)).c]
+    const listing = async client => (await client.listTools()).tools.find(tool => tool.name === 'get')
+    const get = client => client.callTool({ name: 'get', arguments: { skill: guide.id } })
+    for (const client of clients) {
+      const tool = await listing(client)
+      assert.equal(tool.annotations.readOnlyHint, true)
+      assert.deepEqual(tool.inputSchema.properties.skill.enum, ['group.one', 'two'])
+      assert.equal((await client.listResources()).resources.find(r => r.uri === guide.uri).description, guide.description)
+      await call(client)
+    }
+    assert.equal(reads, 0)
+    for (const client of clients) {
+      const result = await get(client)
+      assert.equal(result.structuredContent.text, (await client.readResource({ uri: guide.uri })).contents[0].text)
+    }
+    allowed = false
+    for (const client of clients) assert.ok((await get(client)).isError)
+    for (const refresh of updates) refresh()
+    for (const client of clients) {
+      assert.doesNotMatch(JSON.stringify((await listing(client)).inputSchema), /group\.one/)
+      await assert.rejects(client.readResource({ uri: guide.uri }))
+    }
+    assert.equal(reads, 4)
+  })
+
+  test('validating client checks nested output after a simulated write ' + (mode.pin ?? mode), async t => {
+    let writes = 0
+    const host = createHost({ limit: 1, create() {
+      const server = new McpServer(info)
+      for (const [name, schema] of [['closed', z.object], ['open', z.looseObject], ['strict', z.strictObject], ['error', z.strictObject]]) {
+        server.registerTool(name, { outputSchema: schema({ item: schema({ id: z.string() }) }) }, () => {
+          writes++
+          return { isError: name === 'error', content: [], structuredContent: { item: { id: 'a', extra: true }, other: 1 } }
+        })
+      }
+      return server
+    } })
+    t.after(() => host.close())
+    const client = await stdioClient(t, host, mode)
+    const invoke = name => client.callTool({ name, arguments: {} })
+    await assert.rejects(invoke('closed'), /schema|valid/i)
+    assert.equal(writes, 1)
+    assert.equal((await invoke('open')).structuredContent.item.extra, true)
+    assert.ok((await invoke('strict')).isError)
+    assert.ok((await invoke('error')).isError)
+    assert.equal(writes, 4)
+  })
+}

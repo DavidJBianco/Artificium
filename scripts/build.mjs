@@ -55,7 +55,9 @@ async function assemble(id, temp, stageNode, pin) {
   assert.equal(pins[0].state.version, '0.1.0')
   assert.equal(pins[0].state.revision, run('git', '-C', fixture, 'rev-parse', 'HEAD'))
   const args = ['build', ...options, '--disable-automatic-resolution', '-c', 'release']
-  console.log(run('swift', ...args))
+  if (id === 'lucerna') {
+    console.log(run('make', '-f', 'apps/lucerna/Makefile', 'PROJECT=' + project, 'ISOLATION=' + temp, 'build'))
+  } else console.log(run('swift', ...args))
   const bin = run('swift', ...args, '--show-bin-path')
   assert.equal(await readFile(lock, 'utf8'), resolved)
 
@@ -74,7 +76,7 @@ async function assemble(id, temp, stageNode, pin) {
   for (const file of ['endpoint.mjs', 'server.mjs', 'relay.mjs']) {
     await cp(join('apps/support', file), join(resources, file))
   }
-  await installServer(id, resources, serverFile)
+  await installServer(id, resources, serverFile, clientsFile)
 
   const icons = join(temp, 'App.iconset')
   await mkdir(icons)
@@ -91,7 +93,7 @@ async function assemble(id, temp, stageNode, pin) {
   run('hdiutil', 'create', '-fs', 'HFS+', '-format', 'UDZO', '-volname', name,
     '-srcfolder', volume, '-ov', dmg)
   const sha256 = createHash('sha256').update(await readFile(dmg)).digest('hex')
-  const evidence = { name, version, pin, serverPin, swift: pins[0].state, sha256, revision: run('git', 'rev-parse', 'HEAD'),
+  const evidence = { name, version, pin, serverPin, clientPin, swift: pins[0].state, sha256, revision: run('git', 'rev-parse', 'HEAD'),
     node: runtime.version, licenseSha256, target: 'darwin-arm64',
     buildNode: process.version, host: run('sw_vers', '-productVersion') }
   await writeFile(dmg + '.json', JSON.stringify(evidence, null, 2) + '\n')
@@ -101,6 +103,8 @@ async function assemble(id, temp, stageNode, pin) {
 const apps = process.argv.length === 2 ? ['lucerna', 'tabula'] : process.argv.slice(2)
 if (apps.some(id => !['lucerna', 'tabula'].includes(id))) throw Error('Expected lucerna or tabula')
 const file = await pack()
+const clientsFile = await pack('clients')
+const clientPin = (await readFile(clientsFile + '.sha256', 'utf8')).trim()
 const serverFile = await pack('server')
 const serverPin = (await readFile(serverFile + '.sha256', 'utf8')).trim()
 const pin = (await readFile(file + '.sha256', 'utf8')).trim()

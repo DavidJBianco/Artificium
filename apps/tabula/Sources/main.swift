@@ -1,7 +1,7 @@
 import AppKit
 
 MainActor.assumeIsolated {
-    let shell = ExampleShell(requiresConsent: false, configure: ClientSetup.change)
+    let shell = ExampleShell(requiresConsent: false)
     let application = NSApplication.shared
     application.setActivationPolicy(.accessory)
     application.delegate = shell

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { McpServer } from '@modelcontextprotocol/server'
-import { registerCatalog } from 'artificium-server'
+import { defineTool, registerCatalog } from 'artificium-server'
 import { description, name, read, tool, version } from './app.mjs'
 
 // This synthetic peer is shared only by clients of this process.
@@ -20,8 +20,14 @@ export function create({ signal, instanceSignal = signal, path = '/mcp', changed
   const writable = () => state.mode === 'edit'
   const server = new McpServer({ name, version })
   const refresh = registerCatalog(server, {
-    guides: [guide, { name: 'editing', uri: 'guide://tabula/editing', description: 'Edit notes.',
+    guides: [guide, { name: 'editing', id: 'workspace.edit', available: writable, uri: 'guide://tabula/editing', description: 'Edit notes.',
       when: 'Before writing a note.', read: () => 'Check current access before editing.' }], guideTool: 'get_skill',
+    guideContract: (ids, read) => defineTool({
+      name: 'get_skill', description: 'Read a listed workspace skill.',
+      annotations: { readOnlyHint: true }, inputSchema: z.strictObject({ skill: z.enum(ids) }),
+      outputSchema: z.strictObject({ skill: z.string() }),
+      run: ({ skill }) => ({ ...reply(read(skill)), structuredContent: { skill } })
+    }),
     tools: [
       { name: tool, description, inputSchema: z.strictObject({}), annotations: { readOnlyHint: true },
         run: () => reply(notes.join('\n')) },

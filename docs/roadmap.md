@@ -37,6 +37,7 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 | 15 · Accepted | Admission | Can a consumer disable ceilings? | Set individual limits to `false` while retaining counters, deadlines and upload bounds. |
 | 16 · Accepted | Guides | How can apps preserve custom tool contracts? | Share checked retrieval and allow application-defined schemas and responses. Keep the generated shorthand. |
 | 17 · Deferred | Distribution | When should we publish? | Use local packages while porting. Require approved release assets before either application ships with Artificium. |
+| 18 · Accepted | Client configuration | What should both apps share? | [Optional automatic configuration](api-guide.md#automatic-client-configuration) for Codex, Claude Desktop and Claude Code projects. Keep consent, transport policy and credential delivery in each app. |
 
 ## Delivery gates
 
@@ -99,12 +100,12 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 - [ ] Exercise private startup data and ongoing commands in Lucerna and status polling in Tabula. Preserve child-specific errors, bounded teardown and readiness through split messages.
 - [x] Exercise Lucerna’s application owner and Tabula’s separate server and writer lock. Test SQLite contention and owner death with an independent writer.
 - [ ] Verify old/new contention, endpoint handoff and rollback in each actual product before replacing its locks.
-- [ ] Check Lucerna’s copy-only setup and Tabula’s file edits first. Compare pure JSON and TOML formatters across both products. Share document editing only if a second app actually needs it and the conflict tests pass. Preserve the copy-only route and existing settings.
+- [x] Preserve copyable registrations and exercise the same automatic editor in both installed fixtures. Check conflicting edits, private backups and recovery.
 - [ ] If justified, trial one optional `ArtificiumUI` status control in each existing layout. Evaluate accessibility and independent replacement. Treat pages, layouts and family styling as separate later decisions.
 
 **Exit** — Both apps retain familiar startup, stopping and setup behavior, can run with their original views, and pass installed tests independently. If the maintenance case fails, retain the existing consumer builds and document the result.
 
-**Draft assessment.** Both examples exercise the TypeScript host, shared catalog, Swift supervisor and registration generation. These could replace duplicate session maps, guards, profile locking, process shutdown and command encoding. Each product still owns backend operations, secret storage and UI. The extra SDK adapter, SwiftPM resolution, type checks and native fixture jobs are continuing costs. Keep JSON editing in Tabula until a second safe use case appears. Keep controls local until shared presentation earns its cost. See [current evidence and gaps](testing.md#draft-coverage).
+**Draft assessment.** Both examples exercise the TypeScript host, shared catalog, Swift supervisor and registration generation. These could replace duplicate session maps, guards, profile locking, process shutdown and command encoding. Each product still owns backend operations, secret storage and UI. The extra SDK adapter, SwiftPM resolution, type checks and native fixture jobs are continuing costs. Both apps now exercise shared TOML and JSON editing with disposable profiles. Keep controls local until shared presentation earns its cost. See [current evidence and gaps](testing.md#draft-coverage).
 
 ### Follow-up from the local trials
 
@@ -112,10 +113,10 @@ Decision 1 establishes what to prove first. Decisions 2 and 3 cover packaging an
 - [x] Offer explicit opt-outs for the three concurrency ceilings. Keep the input budgets separate.
 - [x] Generate copyable coding-client registrations for stdio and opt-in loopback HTTP. Test formatting with synthetic settings.
 - [ ] Verify each target in real clients separately. Preserve existing registrations and show the affected scope before applying changes.
-- [ ] Test slow and stalled output independently of inbound size. Verify a recovering reader, bounded cleanup and unaffected peers.
-- [ ] Extend checked guide reads for custom lookup IDs, schemas, annotations and output. Prove lazy resource parity, refresh and revoked access in Tabula.
-- [ ] Verify extensible output schemas with a validating client and exercise validation after a simulated write.
-- [ ] Provide a Make-driven SwiftPM adoption fixture and test stop during startup, stale callbacks and owner death overlapping endpoint handoff.
+- [x] Test slow and stalled output independently of inbound size. Verify a recovering reader, bounded cleanup and unaffected peers.
+- [x] Extend checked guide reads for custom lookup IDs, schemas, annotations and output. Prove lazy resource parity, refresh and revoked access in Tabula.
+- [x] Verify extensible output schemas with a validating client and exercise validation after a simulated write.
+- [x] Provide a Make-driven SwiftPM adoption fixture and test stop during startup, stale callbacks and owner death overlapping endpoint handoff.
 
 ### 4. Verify two independent adoptions
 

@@ -4,7 +4,7 @@
 
 Use this guide when building a desktop companion or adopting one part of Artificium in an existing app. A **consumer** is an application that depends on Artificium. Its maintainer can delegate one small integration at a time to a coding agent.
 
-**Availability.** The [API guide](api-guide.md) documents three provisional packages. The reference apps exercise them together. Pending [consumer trials](adr/0008-reference-first-draft.md), no interface is stable and no package has been released.
+**Availability.** The [API guide](api-guide.md) documents three provisional npm packages and the Swift library. The reference apps exercise them together. Pending [consumer trials](adr/0008-reference-first-draft.md), no interface is stable and no package has been released.
 
 ## Run the pilot
 
@@ -17,7 +17,7 @@ npm ci --prefix apps/tabula --ignore-scripts --no-audit --no-fund
 npm run cache:inputs
 ~~~
 
-Run the portable checks offline. Both commands compile the server and its declarations. The test suite uses ephemeral loopback ports. The second command checks both packed archives in `out/`, exercises clean dependency installation and calls Tabula headlessly. A cache miss here means the setup needs to be repeated with the same npm cache.
+Run the portable checks offline. Both commands compile the server and settings packages and their declarations. The test suite uses ephemeral loopback ports. The second command checks all three packed archives in `out/`, exercises clean dependency installation and calls Tabula headlessly. A cache miss here means the setup needs to be repeated with the same npm cache.
 
 ~~~sh
 npm test
@@ -40,13 +40,23 @@ npm run build:apps
 npm run test:apps
 ~~~
 
-To build one installer use `npm run build:apps -- lucerna` or `npm run build:apps -- tabula`. The [builder](../scripts/build.mjs) puts the reference-only AppKit shell beside each app's entry point in a fresh SwiftPM project. The builder resolves the Swift package from a temporary local Git tag, verifies the version, revision and lock, and builds with automatic resolution disabled. It stages Node using the packed helper and installs the app’s own locked SDK dependencies plus the server archive offline. It signs each app ad hoc and writes the DMG and build record to `out/`. Build both together before running the [installed test](../tests/integration/installed.mjs). A changed package checksum or Git revision requires a rebuild.
+To build one installer use `npm run build:apps -- lucerna` or `npm run build:apps -- tabula`. The [builder](../scripts/build.mjs) puts the reference-only AppKit shell beside each app's entry point in a fresh SwiftPM project. The builder resolves the Swift package from a temporary local Git tag, verifies the version, revision and lock, and builds with automatic resolution disabled. It stages Node using the packed helper and installs the app’s own locked SDK dependencies plus the server and settings archives offline. It signs each app ad hoc and writes the DMG and build record to `out/`. Build both together before running the [installed test](../tests/integration/installed.mjs). A changed package checksum or Git revision requires a rebuild.
 
 The installed test opens temporary windows and menu items. It mounts each image read-only, copies the bundle, ejects the image and launches the installed executable under a disposable home. The test drives actual controls over inherited pipes with `--drive-ui`. It writes only synthetic registrations and never requires a user account with an external service. The executable and relay arguments remain separate even when paths include spaces.
 
 When trying a reference app manually, open its status menu and choose **Copy MCP registration**. The JSON contains one entry keyed by application name. Review the installed paths before adding the entry to a local client's server map. Launch the app first and allow the simulated account in Lucerna. To undo the trial remove just that entry, quit the app and remove the bundle. Its private profile under `~/.artificium-lucerna` or `~/.artificium-tabula` remains separate. The automated checks use disposable homes and leave the clipboard alone.
 
 Use the [CI workflow](../.github/workflows/pilot.yml) to compare host results. The macOS 15 job supplies one pair of installers for both native test hosts. Portable success alone establishes no installer support.
+
+## Adopt SwiftPM from Make
+
+Use the [Lucerna manifest](../apps/lucerna/Package.swift), [Makefile](../apps/lucerna/Makefile) and [builder](../scripts/build.mjs) as one reproducible example. The target is arm64 macOS 15+, Swift tools 5.9 manifests. The local example was exercised with Apple Swift 6.4.4. Record `swift --version` and `xcodebuild -version` on each native runner.
+
+1. Preserve the existing direct `swiftc` command as a rollback target. In a separate temporary SwiftPM executable target include the same entry point, source files, compiler flags and frameworks. Keep assets, helper builds, signing and bundle assembly in Make.
+2. For a local trial export the reviewed Artificium commit with `git archive` into a private directory named `Artificium`. Include the root manifest, Sources, desktop tests and license. In that directory alone create a disposable SHA-1 Git repository and local tag as the builder does. Record the original Artificium revision and the disposable commit separately. No public tag is needed.
+3. Point `ARTIFICIUM_SOURCE` at that disposable repository. Resolve once with isolated SwiftPM cache, security and configuration paths. Require the expected dependency identity, exact version and disposable commit in `Package.resolved`. Keep the trial lock local. On a clean runner recreate the fixture from the same verified source. Use a reviewed immutable source pin and committed lock for release.
+4. Invoke `make -f apps/lucerna/Makefile PROJECT="$project" ISOLATION="$temp" build` from Artificium for the example. In a consumer, copy the build rule into its own Make workflow and pass the same isolated paths as resolution. Use `swift build` with the same options plus `--show-bin-path` to locate the executable. Confirm the lock is unchanged. Avoid linking SwiftPM internals into a separate compiler invocation.
+5. Exercise menu startup, commands, duplicate launch, child failure and shutdown in both development and installed bundles. To revert, restore the old source imports, original compiler target and dependency files together. Repeat the installed checks without changing the profile.
 
 ## Start a task
 
@@ -85,7 +95,7 @@ The first reference apps illustrate two startup paths. Lucerna waits for synthet
 
 ## Choose a client connection
 
-**Choose the client first.** Offer stdio by default and authenticated loopback HTTP only when the application has enabled it and the client can reach it. Use one registration per server and target. Preview a transport change and preserve user edits. [Registration APIs](api-guide.md#artificiumdesktop) generate snippets only.
+**Choose the client first.** Offer stdio by default and authenticated loopback HTTP only when the application has enabled it and the client can reach it. Use one registration per server and target. Preview a transport change and preserve user edits. Offer [copyable Swift snippets](api-guide.md#artificiumdesktop) and, where the user approves a named target, [automatic setup](api-guide.md#automatic-client-configuration). Keep setup separate from launch and from the MCP tool surface.
 
 | Target | Local setup |
 | --- | --- |
@@ -98,7 +108,9 @@ HTTP templates reference a variable supplied independently to the client. Confir
 
 **Prefer the installed stdio registration for local clients.** [Claude Desktop extensions](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors) support local processes. [ChatGPT remote custom MCP connections](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) use a remote endpoint or a configured Secure MCP Tunnel. A desktop window does not establish local network access. The draft provides no tunnel, public listener or remote authorization service. Neither product was tested directly.
 
-**To try HTTP locally**, stop the reference server, select **Enable local HTTP** and start it again. Each launch chooses a loopback port and generates a new synthetic bearer secret. The URL and token are in `http.json` inside the private app profile while enabled. Use only a trusted local client. Never commit, log or paste that file into chat. Normal shutdown removes it. After abnormal termination a leftover credential is stale and the next launch clears it. Tabula's **Configure** and **Remove** buttons edit only `sample-client.json` there.
+**To try HTTP locally**, stop the reference server, select **Enable local HTTP** and start it again. Each launch chooses a loopback port and generates a new synthetic bearer secret. The URL and token are in `http.json` inside the private app profile while enabled. Use only a trusted local client. Never commit, log or paste that file into chat. Normal shutdown removes it. After abnormal termination a leftover credential is stale and the next launch clears it. Both apps use **Sample settings only**. Select a target and transport, then **Check**, **Configure** or **Remove**. The controls only edit synthetic files in `Fixtures` under the app profile. A different registration remains untouched. The example does not provision an environment variable or configure a real client.
+
+In a consumer, show the actual file and scope before confirmation. Treat Claude Code project settings as potentially source-controlled. Obtain explicit project selection and explain any installed paths that would be shared. Keep Codex user configuration separate from ChatGPT account connectors. Check for duplicate servers when the [Claude Code desktop interface](https://code.claude.com/docs/en/desktop) can also see Desktop integrations. Never turn HTTP on just to configure a client. If the listener port or installed path changes, recheck and offer a reviewed repair.
 
 The [older HTTP protocol](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) permits serving clients with or without sessions. If issued an ID, retain it until explicit termination, expiry or restart. Send the bearer credential every time. [Modern HTTP](https://modelcontextprotocol.io/specification/2026-07-28/changelog) has no session IDs. Both examples support both generations on one path. Lucerna limits private page and preview operations to persistent clients. Tabula shares a listener with a synthetic WebSocket and keeps named workspaces independent. Verify actual client selection through multiple calls.
 

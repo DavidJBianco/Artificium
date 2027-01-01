@@ -12,3 +12,9 @@ const typed = defineTool({
   }
 })
 checkCatalog({ tools: [typed] })
+
+import { inspectClient, applyClient, type Setup } from 'artificium-clients'
+function configure(setup: Setup, recovery: string) {
+  const review = inspectClient(setup)
+  if (review.state === 'missing') return applyClient(setup, review.revision, 'configure', recovery)
+}

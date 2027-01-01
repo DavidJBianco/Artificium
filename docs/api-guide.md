@@ -9,6 +9,7 @@ This guide covers the revised, unreleased 0.1.0 draft. Identify the build by sou
 | `artificium-build` | [`stageNode(options)`](#stagenode) | Prepare a verified Node executable and its license for a macOS bundle. |
 | `artificium-server` | [`createHost(options)`](#createhost) | Serve stdio and optional mixed-generation HTTP with independent connection and request limits. |
 | `artificium-server` | [`defineTool`, `checkCatalog` and `registerCatalog`](#checkcatalog-and-registercatalog) | Validate app-owned definitions, publish tools and guides, refresh availability. |
+| `artificium-clients` | [`clientFile`, `inspectClient`, `applyClient`](#automatic-client-configuration) | Review and edit one registration at a time. |
 | `ArtificiumDesktop` | [`ApplicationInstance`, `ProfileLock`, `ServerRegistration`, `ServerSupervisor`](#artificiumdesktop) | Own a macOS profile, generate client settings and supervise a server. |
 
 This is the public draft API at this revision. Import from the package root. The apps, test drivers and build scripts are examples and tooling. The synthetic MCP tools `list_documents` and `list_notes` belong to the apps. Interfaces can change after [real-app trials](roadmap.md#delivery-gates).
@@ -145,12 +146,15 @@ host.accept(Duplex.from({ readable: process.stdin, writable: process.stdout }))
 | `stdio` | Defaults to enabled. Set false for an HTTP-only application. |
 | `requestLimit`, `streamLimit` | Independent host-wide caps on active calls (default 64) and subscription or GET streams (16). Set either to `false` to disable that ceiling while retaining its counter. Refuse excess requests before dispatch. HTTP cancellation POSTs still require upload capacity. |
 | `maxBytes` | 1 MiB by default, up to 64 MiB. Counts HTTP body bytes or one stdio line excluding LF. Over-limit HTTP returns 413. Over-limit stdio closes the stream. |
+| `stdioOutputBytes`, `stdioWriteMs` | Per stdio connection, at most 64 MiB queued by default, including the active frame and newline. Each write has 30,000 ms to finish. Both are positive integers up to 2,147,483,647. Overflow or a stuck write closes only this connection, even with no further input and idle expiry disabled. |
 | `pendingLimit`, `pendingBytes` | At most 32 simultaneous HTTP uploads and four times `maxBytes` of unparsed HTTP input by default. Overflow returns 503. Parsed objects, outgoing data and backend memory require separate budgeting. |
 | `create(scope)` | Required synchronous factory returning a fresh SDK v2 `McpServer`. The application controls tools, policy and backend ownership. |
 | `handshakeMs`, `idleMs` | Opening and upload deadline (10,000 ms) and default established idle interval (300,000 ms). Positive integer milliseconds up to 2,147,483,647. |
 | `stdioIdleMs`, `httpIdleMs` | Override the idle interval per transport. Set `stdioIdleMs: false` for quiet relays. Active calls defer idle expiry. Stream lifetime is separate from ordinary calls. |
 | `onOpen(scope)`, `onClose(scope)` | Optional synchronous lifecycle hooks. Open indicates admission, which can precede initialization. Release is once per reservation. Also clean up failed setup. |
 | `onError(phase)` | Optional synchronous diagnostic hook receiving `setup`, `transport` or `cleanup`. Keep hooks short and nonthrowing. |
+
+The host releases request capacity once it hands a reply to the bounded output queue. That does not confirm delivery. Size the output budget for concurrent serialized replies. The SDK still allocates a frame before the host can measure it. Limit large content at its source and provide ranged reads when appropriate. HTTP response buffering remains independent.
 
 **Cancellation and retry.** A stdio cancellation releases the matching call or subscription on that connection even when the SDK sends no final response. A refused request receives a busy error on stdio or HTTP 429/503 with a three-second retry hint. The hint applies only to that refused request. Session deletion bypasses request admission. A cancellation POST can receive 503 before parsing. Even HTTP 202 does not confirm that the operation stopped. Keep tracking dispatched work until it settles, particularly writes. Never automatically replay an uncertain operation.
 
@@ -201,10 +205,63 @@ Wrap a tool in `defineTool({ name, description, inputSchema, run })` to infer Zo
 | Catalog property | Expected value |
 | --- | --- |
 | `tools` | Required array of `Tool` objects. Supply `name`, `description`, a Zod object `inputSchema` and `run(input, context)` returning an SDK tool result or promise. Optional `outputSchema`, `annotations`, `available()` and `guides` containing guide names. |
-| `guides` and `guideTool` | Optional `Guide` array. Each supplies `name`, `description`, loading criteria in `when`, resource `uri` and exactly one of a flat `.md` filename in `file` or a synchronous `read()` returning Markdown. The application validates embedded assets. Optional `available()` gates retrieval. When guides exist supply the tool's public name in `guideTool`. Clients pass `{ name }` to it or read the resource URI. |
+| `guides` and `guideTool` | Optional `Guide` array. Each supplies `name`, `description`, optional loading criteria in `when`, resource `uri` and exactly one of a flat `.md` filename in `file` or a synchronous `read()` returning Markdown. The application validates embedded assets. Optional `available()` gates retrieval. When guides exist supply the tool's public name in `guideTool`. Clients pass `{ name }` to it or read the resource URI. |
 | `reservedTools` and `reservedUris` | Optional string arrays for names and URIs registered directly with the SDK. Include extensions here for collision detection. |
 
 See [Tabula](../apps/tabula/model.mjs) for permission changes and [Lucerna](../apps/lucerna/model.mjs) for direct viewer registration. The application owns the original SDK server and its instructions, optional prompts and extensions.
+
+**Custom guide contracts.** Give a guide an optional unique `id` for lookup, leaving `name` as its resource name and the reference in `Tool.guides`. IDs default to names. Omit `when` for a verbatim resource description. The default tool accepts the ID in `{ name }`. For other contracts set both `guideTool` and `guideContract` as in [Tabula](../apps/tabula/model.mjs).
+
+~~~ts
+guideTool: 'get_skill',
+guideContract: (ids, read) => defineTool({
+  name: 'get_skill', description: 'Read a listed guide.',
+  inputSchema: z.strictObject({ skill: z.enum(ids) }),
+  annotations: { readOnlyHint: true },
+  outputSchema: z.strictObject({ skill: z.string() }),
+  run: ({ skill }) => ({
+    content: [{ type: 'text', text: read(skill) }],
+    structuredContent: { skill }
+  })
+})
+~~~
+
+Return a tool with the declared name. Keep its output contract stable. The factory receives the visible IDs in manifest order, possibly empty, and a synchronous reader that rechecks access. Only call it inside the handler. Call the returned refresh function for every live instance on relevant changes. A changed ID list rebuilds the input schema. With no visible IDs the custom tool is disabled. For prebuilt bundles the app still owns selection, packaging and fingerprints.
+
+**Output validation.** With the pinned SDK, use `z.strictObject({})` for tools accepting no arguments. A validating client can reject extra fields in the JSON Schema generated from `z.object`. For deliberate extensions use `z.looseObject({ item: z.looseObject({ id: z.string() }) })` at every extensible level. Strict schemas can instead yield an SDK error result after execution. An error result need not contain valid success data. A schema failure after dispatch leaves a write uncertain. Reconcile it before retrying. See the [validating-client tests](../tests/mixed.test.mjs).
+
+## Automatic client configuration
+
+Install the separate runtime archive `artificium-clients-0.1.0.tgz` only in apps that edit settings. Include both parser licenses. Use these synchronous operations in a short-lived helper or worker outside MCP request dispatch. The app owns consent, the trusted paths, command, allowed transports and recovery directory. Never expose a settings writer as an MCP tool.
+
+~~~ts
+import { inspectClient, applyClient, type Setup } from 'artificium-clients'
+
+const setup: Setup = {
+  client: 'codex', home, name: 'example',
+  connection: { transport: 'stdio', command: installedNode, args: [relay] }
+}
+const review = inspectClient(setup)
+// Show review.file, review.state, scope, name and proposed launch details.
+if (review.state === 'missing' && await userApproved(review)) {
+  const result = applyClient(setup, review.revision, 'configure', recoveryDirectory)
+  // Retain result.backup privately when present.
+}
+~~~
+
+`clientFile(target)` resolves the file without touching disk. Supply absolute trusted directories explicitly. The macOS targets are `{ client: 'codex', home, codexHome? }` for the selected Codex home or `home/.codex/config.toml`, `{ client: 'claude-desktop', home }` for `home/Library/Application Support/Claude/claude_desktop_config.json`, and `{ client: 'claude-code', project }` for an existing trusted project's `.mcp.json`. Pass the intended absolute `CODEX_HOME` override as `codexHome` when set. The package never infers it from the helper environment. Use letters, digits, hyphens and underscores for registration keys and avoid prototype names.
+
+Stdio requires an absolute command and preserves omitted versus empty arguments. Claude Code rejects literal environment substitutions. Only offer HTTP for Codex and Claude Code with a reachable authenticated listener and independent token delivery. Use `{ transport: 'http', port: 8123, path: '/mcp', bearerTokenEnvVar: 'EXAMPLE_MCP_TOKEN' }`. The package constructs the loopback URL and writes only a variable reference. Never put a token in arguments, URLs or variable names.
+
+`inspectClient(setup)` returns only `{ file, state, revision }`. Reuse that opaque revision with the same setup for one approved action. The result is a new review and, for changed existing files, a private `backup` path.
+
+| State | Allowed action |
+| --- | --- |
+| `missing` | `configure` creates the entry. `remove` is a no-op. |
+| `configured` | `remove` deletes this exact entry. `configure` is a no-op. |
+| `different` | Preserve user edits by default. Only `replace` with separate explicit consent may change the entry. To remove a different entry, review it manually. |
+
+Use a private application recovery directory outside the project and client settings. Backups contain the entire original file and may include other clients' secrets. Protect, retain and dispose of them like credentials. Writes require a trusted tree, a regular singly linked owned file if present, and UTF-8 settings up to 4 MiB. The editor checks the parsed result, stages a private file, rechecks the snapshot, publishes and verifies. A sibling `.artificium-lock` directory excludes cooperating writers. External programs can still race the final rename. After a failure inspect again, compare privately and reconcile individual entries. Never restore a whole backup over later edits. Clear a leftover lock only after confirming no writer is active. Use manual setup for linked, unsafe, unsupported or ambiguous files. Windows writes are disabled. Linux exercises POSIX mechanics only. See [the disposable helper](../apps/support/setup.mjs).
 
 ## ArtificiumDesktop
 

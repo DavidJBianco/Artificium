@@ -16,7 +16,11 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private let server = ServerSupervisor()
     private var http: NSButton!
     private var profile: URL!
-    private let configure: ((URL, ServerRegistration, Bool) throws -> Void)?
+    private let targets = ["codex", "claude-desktop", "claude-code"]
+    private let target = NSPopUpButton()
+    private let transport = NSPopUpButton()
+    private var check: NSButton!
+    private var revision = ""
     private let feedback = NSTextField(labelWithString: "")
     private var install: NSButton!
     private var remove: NSButton!
@@ -25,9 +29,8 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private var applicationOwner: ApplicationInstance?
     private var eventBuffer = Data()
 
-    init(requiresConsent: Bool, configure: ((URL, ServerRegistration, Bool) throws -> Void)? = nil) {
+    init(requiresConsent: Bool) {
         self.requiresConsent = requiresConsent
-        self.configure = configure
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -75,7 +78,7 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Quit", action: #selector(quit), keyEquivalent: "q").target = self
         status.menu = menu
 
-        window = NSWindow(contentRect: NSMakeRect(0, 0, requiresConsent ? 440 : 590, 195), styleMask: [.titled, .closable],
+        window = NSWindow(contentRect: NSMakeRect(0, 0, 675, 265), styleMask: [.titled, .closable],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.center()
@@ -87,12 +90,21 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         let stack = NSStackView(views: [explanation, http, toggle])
         stack.orientation = .vertical
         let layout = NSStackView()
-        if configure != nil {
+        do {
+            target.addItems(withTitles: ["Codex", "Claude Desktop", "Claude Code project"])
+            transport.addItems(withTitles: ["stdio", "HTTP"])
+            for popup in [target, transport] {
+                popup.target = self
+                popup.action = #selector(resetSetup)
+            }
+            check = NSButton(title: "Check", target: self, action: #selector(edit))
             install = NSButton(title: "Configure", target: self, action: #selector(edit))
             remove = NSButton(title: "Remove", target: self, action: #selector(edit))
-            let sidebar = NSStackView(views: [NSTextField(labelWithString: "Sample client"), install, remove, feedback])
+            let sidebar = NSStackView(views: [NSTextField(labelWithString: "Sample settings only"),
+                target, transport, check, install, remove, feedback])
             sidebar.orientation = .vertical
-            sidebar.widthAnchor.constraint(equalToConstant: 155).isActive = true
+            sidebar.widthAnchor.constraint(equalToConstant: 205).isActive = true
+            resetSetup()
             layout.addArrangedSubview(sidebar)
             let line = NSBox()
             line.boxType = .separator
@@ -113,11 +125,43 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func resetSetup() {
+        revision = ""
+        install.isEnabled = false
+        remove.isEnabled = false
+        feedback.stringValue = ""
+        let enabled = target.indexOfSelectedItem != 1 && http.state == .on && state == "ready"
+        if !enabled { transport.selectItem(at: 0) }
+        transport.isEnabled = enabled
+    }
+
     @objc private func edit(_ sender: NSButton) {
+        let task = Process()
+        let pipe = Pipe()
+        task.executableURL = node
+        let action = sender === check ? "check" : (sender === remove ? "remove" : "configure")
+        task.arguments = [resources.appendingPathComponent("setup.mjs").path, targets[target.indexOfSelectedItem],
+                          transport.indexOfSelectedItem == 0 ? "stdio" : "http", action, revision,
+                          registration.command, registration.args[0]]
+        task.environment = ["HOME": profile.deletingLastPathComponent().path, "PATH": "/usr/bin:/bin"]
+        task.standardOutput = pipe
+        task.standardInput = FileHandle.nullDevice
         do {
-            try configure?(profile, registration, sender === remove)
-            feedback.stringValue = sender === remove ? "Removed" : "Configured"
-        } catch { feedback.stringValue = "Check settings" }
+            try task.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0,
+                  let result = try JSONSerialization.jsonObject(with: data) as? [String: String],
+                  let version = result["revision"], let status = result["state"]
+            else { throw CocoaError(.fileReadUnknown) }
+            revision = version
+            install.isEnabled = status == "missing" || status == "configured"
+            remove.isEnabled = status == "configured"
+            feedback.stringValue = sender === remove ? "Removed" : status.capitalized
+        } catch {
+            resetSetup()
+            feedback.stringValue = "Check settings"
+        }
         if driven { report() }
     }
 
@@ -143,6 +187,7 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
 
     private func update(_ value: String) {
         state = value
+        resetSetup()
         window.title = name + " — " + value
         toggle.isEnabled = !["starting", "stopping", "failing"].contains(value)
         toggle.title = server.pid == nil ? (requiresConsent ? "Allow and start" : "Start") : "Stop"
@@ -159,6 +204,7 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         eventBuffer = Data()
         let launch = UUID().uuidString
         env["ARTIFICIUM_LAUNCH"] = launch
+        if driven { env["ARTIFICIUM_FIXTURE"] = "1" }
         server.start(executable: node, arguments: args, directory: resources,
                      environment: env, ready: requiresConsent ? Data("ready\n".utf8) : nil,
                      startup: requiresConsent ? Data("library synthetic\n".utf8) : Data())
@@ -191,6 +237,11 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
             if let id = server.generation {
                 server.send(Data((command == "clients" ? "status\n" : "replace\n").utf8), generation: id)
             }
+        case "codex", "claude-desktop", "claude-code", "codex-http", "claude-code-http":
+            target.selectItem(at: targets.firstIndex(of: command.replacingOccurrences(of: "-http", with: ""))!)
+            transport.selectItem(at: command.hasSuffix("-http") ? 1 : 0)
+            resetSetup()
+            check.performClick(nil)
         case "configure": install?.performClick(nil)
         case "remove": remove?.performClick(nil)
         case "toggle": toggle.performClick(nil)

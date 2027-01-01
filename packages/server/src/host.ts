@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { Transform, type Duplex } from 'node:stream'
+import { Transform, Writable, type Duplex } from 'node:stream'
 import { once } from 'node:events'
 import { createMcpHandler, isLegacyRequest, isJSONRPCNotification, isJSONRPCRequest, isJSONRPCResultResponse,
   isJSONRPCErrorResponse, SUPPORTED_PROTOCOL_VERSIONS, type McpServer } from '@modelcontextprotocol/server'
@@ -26,6 +26,8 @@ export interface HostOptions {
   streamLimit?: number | false
   maxBytes?: number
   pendingBytes?: number
+  stdioOutputBytes?: number
+  stdioWriteMs?: number
   pendingLimit?: number
   handshakeMs?: number
   idleMs?: number
@@ -105,12 +107,13 @@ function ceiling(value: number | false) {
 
 export function createHost(options: HostOptions) {
   const { handshakeMs = 10000, idleMs = 300000, stdioIdleMs = idleMs, httpIdleMs = idleMs,
+    stdioOutputBytes = 64 * MiB, stdioWriteMs = 30000,
     pendingLimit = 32, maxBytes = MiB, pendingBytes = 4 * maxBytes } = options
   const limit = ceiling(options.limit)
   const requestLimit = ceiling(options.requestLimit === undefined ? 64 : options.requestLimit)
   const streamLimit = ceiling(options.streamLimit === undefined ? 16 : options.streamLimit)
   if ([pendingLimit, handshakeMs, idleMs, httpIdleMs, stdioIdleMs === false ? 1 : stdioIdleMs,
-    maxBytes, pendingBytes].some(n => !Number.isSafeInteger(n) || n < 1 || n > 2147483647)
+    maxBytes, pendingBytes, stdioOutputBytes, stdioWriteMs].some(n => !Number.isSafeInteger(n) || n < 1 || n > 2147483647)
     || maxBytes > 64 * MiB || pendingBytes < maxBytes) throw RangeError('Invalid connection policy')
   let stopped = false, generation = 0, requests = 0, streams = 0, buffered = 0
   let listener: ReturnType<typeof createServer> | undefined
@@ -182,23 +185,43 @@ export function createHost(options: HostOptions) {
     if (!slot) { stream.destroy(); return false }
     const { scope, release } = slot
     const input = frames(maxBytes)
+    // Keep the serialized bytes in one queue and time each actual write.
+    // A silent reader may never send another frame.
+    let timer: NodeJS.Timeout | undefined
+    const output = new Writable({
+      highWaterMark: stdioOutputBytes + 1,
+      write(chunk, _, done) {
+        if (chunk.length > stdioOutputBytes) { done(Error('Output budget exceeded')); return }
+        timer = setTimeout(release, stdioWriteMs)
+        stream.write(chunk, error => { clearTimeout(timer); done(error) })
+      }
+    })
+    output.on('error', release)
     const inflight = new Map<string | number, () => void>()
     stream.once('error', release).once('end', release).once('close', release)
     input.once('error', () => { release(); options.onError?.('transport') })
     scope.signal.addEventListener('abort', () => {
       for (const done of inflight.values()) done()
       inflight.clear()
+      clearTimeout(timer)
+      output.destroy(output.writableLength ? Error('Connection closed') : undefined)
       input.destroy()
       stream.destroy()
     }, { once: true })
     try {
-      const wire = new StdioServerTransport(input, stream, { maxBufferSize: maxBytes + 1 })
+      const wire = new StdioServerTransport(input, output, { maxBufferSize: maxBytes + 1 })
       const send = wire.send.bind(wire)
+      function enqueue(message: Parameters<typeof send>[0]) {
+        // SDK send writes the framed message synchronously, including busy responses.
+        const sent = send(message)
+        if (output.writableLength > stdioOutputBytes) release()
+        return sent
+      }
       wire.send = async message => {
         // A cancellation can arrive while the response is waiting for drain.
         const id = isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message) ? message.id : null
         const finish = id == null ? undefined : inflight.get(id)
-        try { await send(message) } finally { finish?.() }
+        try { await enqueue(message) } finally { finish?.() }
       }
       const handle = serveStdio(() => {
         scope.signal.throwIfAborted()
@@ -211,7 +234,6 @@ export function createHost(options: HostOptions) {
       const receive = wire.onmessage!
       wire.onmessage = message => {
         if (scope.signal.aborted) return
-        if (stream.writableNeedDrain && stream.writableLength > maxBytes) { release(); return }
         // Cancelled calls and closed subscriptions may never produce a final response.
         // Pass cancellation through to the SDK even if the request has already ended.
         if (isJSONRPCNotification(message) && message.method === 'notifications/cancelled') {
@@ -222,7 +244,7 @@ export function createHost(options: HostOptions) {
           const subscription = message.method === 'subscriptions/listen'
           const end = admit(subscription)
           if (!end) {
-            void send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: busyMessage } }).catch(release)
+            void enqueue({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: busyMessage } }).catch(release)
             return
           }
           const idle = subscription ? undefined : slot.busy()
