@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
-import ArtificiumUI
+@testable import ArtificiumUI
 
 final class CompanionViewsTests: XCTestCase {
     @MainActor
@@ -157,5 +157,35 @@ extension CompanionViewsTests {
         let wrapping = size(about(String(repeating: "Private library. ", count: 30), license: nil))
         XCTAssertEqual(wrapping.width, plain.width, accuracy: 1)
         XCTAssertGreaterThan(wrapping.height, licensed.height)
+    }
+
+    @MainActor
+    func testLicenseReflowsOnlyTheProseAndPreservesNotices() {
+        let prose = "Permission is granted.\n\nKeep this notice.\n\nAS IS."
+        for credits in ["Copyright (c) Example", "Copyright (c) Example\nPortions Copyright (c) Other"] {
+            let header = "MIT License\n\n" + credits + "\n\n"
+            let wrapped = header + "Permission is\n granted.\n \nKeep this\nnotice.\n\nAS IS.\n"
+            for source in [wrapped, wrapped.replacingOccurrences(of: "\n", with: "\r\n"), header + prose] {
+                let sheet = CompanionLicenseSheet(title: "Example License", text: source,
+                                                  unavailable: "Missing") { XCTFail("Unexpected dismissal") }
+                XCTAssertEqual(sheet.displayText, header + prose)
+            }
+        }
+    }
+
+    @MainActor
+    func testLicenseSheetHandlesMissingTextAndKeepsLongContentScrollable() {
+        func sheet(_ source: String?) -> CompanionLicenseSheet {
+            CompanionLicenseSheet(title: "License", text: source, unavailable: "Missing") {
+                XCTFail("Unexpected dismissal")
+            }
+        }
+        XCTAssertNil(sheet(nil).displayText)
+        XCTAssertNil(sheet(" \r\n\t").displayText)
+        XCTAssertEqual(sheet("Other\n  indented").displayText, "Other\n  indented")
+        let long = sheet("MIT License\n\nCopyright (c) Example\n\n" + String(repeating: "Test prose.\n", count: 400) + "End.")
+        XCTAssertTrue(long.displayText?.hasSuffix("Test prose. End.") == true)
+        XCTAssertEqual(size(long), size(sheet(nil)))
+        XCTAssertEqual(size(long), NSSize(width: 500, height: 460))
     }
 }

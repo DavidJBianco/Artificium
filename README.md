@@ -4,7 +4,7 @@ Artificium helps desktop applications expose tools, skills and resources to loca
 
 ## Choose packages
 
-Artificium 0.1.0 has four independently selectable packages under one version. Both Mysterium and Concordium completed [local migration trials](docs/roadmap.md#4-verify-two-independent-adoptions). The APIs remain provisional.
+Artificium 0.2.0-rc.1 has four independently selectable packages under one version. Both Mysterium and Concordium completed [local migration trials](docs/roadmap.md#4-verify-two-independent-adoptions). The APIs remain provisional.
 
 | Package | Install as | What it provides |
 | --- | --- | --- |

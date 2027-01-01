@@ -111,6 +111,61 @@ public struct CompanionAboutPanel<Header: View, Details: View>: View {
     }
 }
 
+/// Shows a bundled MIT license. The caller owns file access and dismissal.
+public struct CompanionLicenseSheet: View {
+    private let title, unavailable: String
+    private let done: () -> Void
+    let displayText: String?
+
+    public init(title: String, text: String?, unavailable: String, done: @escaping () -> Void) {
+        self.title = title
+        self.unavailable = unavailable
+        self.done = done
+        self.displayText = text.flatMap(Self.reflow)
+    }
+
+    // A standard MIT file starts with a title and one or more credit lines.
+    // Preserve those lines. Only join hard wraps in the following prose.
+    private static func reflow(_ source: String) -> String? {
+        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        let blocks = lines.split(separator: "")
+        guard let first = blocks.first else { return nil }
+        guard first.first == "MIT License" else { return source }
+        return blocks.enumerated().map { index, block in
+            block.joined(separator: index < 2 ? "\n" : " ")
+        }.joined(separator: "\n\n")
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(verbatim: title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                Group {
+                    if let displayText {
+                        Text(verbatim: displayText)
+                    } else {
+                        Label(unavailable, systemImage: "exclamationmark.triangle")
+                    }
+                }
+                .font(.body)
+                .lineSpacing(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 16)
+                .textSelection(.enabled)
+            }
+            HStack {
+                Spacer()
+                Button("Done", action: done).keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 500, height: 460)
+    }
+}
+
 private struct CopyField: View {
     let title, value: String
     let font: Font

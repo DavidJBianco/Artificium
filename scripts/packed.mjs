@@ -65,7 +65,8 @@ async function packFiles(directory, inputs, out = resolve('out')) {
     assert.ok(!(await readFile(path, 'utf8')).includes('\r'), `Expected LF line endings in ${path}`)
   }
   const [info] = JSON.parse(npm(['pack', '--pack-destination', out, '--json'], directory))
-  assert.equal(info.version, '0.1.0')
+  const { version } = JSON.parse(await readFile('packages/build/package.json', 'utf8'))
+  assert.equal(info.version, version)
   assert.deepEqual(info.files.map(f => f.path).sort(), inputs)
   const file = join(out, info.filename)
   const hash = createHash('sha256').update(await readFile(file)).digest('hex')

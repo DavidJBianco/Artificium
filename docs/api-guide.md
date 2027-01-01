@@ -1,6 +1,6 @@
 # Artificium API guide
 
-**Provisional macOS API · 0.1.0** · [Setup](developer-guide.md#run-the-pilot) · [Troubleshooting](developer-guide.md#troubleshooting) · [Four packages](../README.md#choose-packages)
+**Provisional macOS API · 0.2.0-rc.1** · [Setup](developer-guide.md#run-the-pilot) · [Troubleshooting](developer-guide.md#troubleshooting) · [Four packages](../README.md#choose-packages)
 
 Follow the [installation guide](developer-guide.md#install-the-packages) for the four archives. Identify development builds by revision and digest. Earlier 0.1.0 trials used different archives.
 
@@ -64,7 +64,7 @@ After [provisioning the archive and creating the package](developer-guide.md#run
 
 ~~~sh
 archive="$PWD/.cache/node.tar.gz"
-package="$PWD/out/artificium-build-0.1.0.tgz"
+package="$PWD/out/artificium-build-0.2.0-rc.1.tgz"
 example="$(mktemp -d)"
 cd "$example"
 printf '%s\n' '{"private":true}' > package.json
@@ -108,7 +108,7 @@ Expect `MacOS/node` and `Resources/Node-LICENSE` on separate lines. The script r
 
 ## createHost
 
-Install the local `out/artificium-server-0.1.0.tgz` from [the packed build](developer-guide.md#run-the-pilot) alongside the [exact SDK and Zod peers](../packages/server/package.json). The package ships JavaScript and TypeScript declarations. Import named functions directly. See [Tabula's dependency lock](../apps/tabula/package-lock.json) and [headless entry point](../apps/tabula/headless.mjs).
+Install the local `out/artificium-server-0.2.0-rc.1.tgz` from [the packed build](developer-guide.md#run-the-pilot) alongside the [exact SDK and Zod peers](../packages/server/package.json). The package ships JavaScript and TypeScript declarations. Import named functions directly. See [Tabula's dependency lock](../apps/tabula/package-lock.json) and [headless entry point](../apps/tabula/headless.mjs).
 
 This complete example runs under Node 22.13.0 or later in the 22.x line, or Node 24, as an ESM file in the workspace after `npm run build`. Connect to it as a stdio subprocess. Only MCP messages belong on stdout.
 
@@ -233,7 +233,7 @@ Return a tool with the declared name. Keep its output contract stable. The facto
 
 ## Automatic client configuration
 
-Install the separate runtime archive `artificium-clients-0.1.0.tgz` only in apps that edit settings. Include both parser licenses. Use these synchronous operations in a short-lived helper or worker outside MCP request dispatch. The app owns consent, the trusted paths, command, allowed transports and recovery directory. Never expose a settings writer as an MCP tool.
+Install the separate runtime archive `artificium-clients-0.2.0-rc.1.tgz` only in apps that edit settings. Include both parser licenses. Use these synchronous operations in a short-lived helper or worker outside MCP request dispatch. The app owns consent, the trusted paths, command, allowed transports and recovery directory. Never expose a settings writer as an MCP tool.
 
 ~~~ts
 import { inspectClient, applyClient, type Setup } from 'artificium-clients'
@@ -339,7 +339,7 @@ struct Review: View {
 
 ### Shared panels
 
-The panel views accept app-owned bindings, content and actions. Use them individually. Keep state changes on the main actor. A change in selection chooses the client to inspect. The app still owns every read, review and write.
+The panel views accept app-owned bindings, content and actions. Use them individually. Keep state changes on the main actor. A change in selection chooses the client to inspect. The app still owns every read, review and write. This example assumes both clients have a missing entry. The callback opens a review of the selected target.
 
 ~~~swift
 import SwiftUI
@@ -360,14 +360,37 @@ struct Setup: View {
                 scope: "Current user · library · stdio", question: "List local documents.",
                 file: client + "/settings.json", instructions: "Keep existing entries.",
                 snippet: #"{"mcpServers":{"library":{"command":"/Example/Library"}}}"#, copy: copy) {
-                    Button("Review Settings…") { review(client) }
+                    Button("Configure Automatically…") { review(client) }
                 }
         }.padding()
     }
 }
 ~~~
 
-- `CompanionClientPanel(selection: Binding<Client>, clients: [Client], label: @escaping (Client) -> String, busy: Bool, hint: String?, warning: String, scope: String, question: String, file: String, instructions: String, snippet: String?, copy: @escaping (String) -> Bool, @ViewBuilder configuration: () -> Configuration)` takes distinct hashable client values, including the selection. The configuration view supplies status, refresh and review actions. Disable these while busy. The picker disables itself. Refresh for the selected scope, discard late results for a different target and check the revision again on approval.
+- `CompanionClientPanel(selection: Binding<Client>, clients: [Client], label: @escaping (Client) -> String, busy: Bool, hint: String?, warning: String, scope: String, question: String, file: String, instructions: String, snippet: String?, copy: @escaping (String) -> Bool, @ViewBuilder configuration: () -> Configuration)` takes distinct hashable client values, including the selection. The configuration view supplies status, refresh and review actions. Use [action titles that match the inspected state](family-ui.md#fourth-trial--automatic-setup-and-about). Disable these controls while busy. The picker disables itself. Refresh for the selected scope, discard late results for a different target and check the revision again on approval.
 - Generate the file description and snippet for the displayed target. Pass only the proposed non-secret entry. Never display the contents of an existing config file. For an unsafe path, pass `nil` for the snippet and explain recovery in the configuration view. The callback receives the displayed question, file or snippet only on a copy action. Return false on failure. The user can still select the text. Put this panel inside a scrollable region so expanded manual instructions and long paths remain reachable.
 - `CompanionSettingLabel(_ title: String, _ tip: String)` provides a visible name and a focusable explanation. Keep a meaningful accessible name on the actual control. `CompanionAppearanceRow(selection: Binding<Choice>, system: Choice, light: Choice, dark: Choice)` maps three distinct hashable values to System Default, Light and Dark. Apply and persist the choice in the app. Allow at least 290 points of content width for the buttons.
 - `CompanionAboutPanel(version: String, build: String, copyright: String, showLicense: (() -> Void)?, @ViewBuilder header: () -> Header, @ViewBuilder details: () -> Details)` sizes to its content at 440 points wide. Supply the product header, concise details and a callback that presents the bundled MIT text. Omit the action for a different license and provide applicable notices separately. The caller owns the window and any sheet.
+- `CompanionLicenseSheet(title: String, text: String?, unavailable: String, done: @escaping () -> Void)` shows a selectable, scrollable MIT notice in a 500 by 460 point sheet. Keep the product title and Done button outside the scroll area. Pass the bundled text unchanged. For a standard MIT License heading followed by a credit block, the sheet preserves the lines of both and joins hard wraps within each subsequent paragraph. Other headings retain their original formatting. Empty or unreadable content shows the supplied recovery message. Done and Escape call the same closure.
+
+The app loads its own file and presents the sheet. A multi-license document or one with significant line breaks in the terms needs a different viewer.
+
+~~~swift
+import SwiftUI
+import ArtificiumUI
+
+struct LicenseExample: View {
+    let notice: String?
+    @State private var showing = false
+
+    var body: some View {
+        Button("View MIT License") { showing = true }
+            .sheet(isPresented: $showing) {
+                CompanionLicenseSheet(title: "Library License", text: notice,
+                                      unavailable: "Couldn’t read the license. Reinstall Library.") {
+                    showing = false
+                }
+            }
+    }
+}
+~~~

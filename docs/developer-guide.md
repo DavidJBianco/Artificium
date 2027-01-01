@@ -6,6 +6,10 @@ Use this guide when building a desktop companion or adopting one part of Artific
 
 **Availability.** The [four packages](../README.md#choose-packages) share a version and have provisional interfaces. The reference apps exercise all four. Both [local consumer trials](roadmap.md#4-verify-two-independent-adoptions) passed.
 
+## Upgrade from 0.1.0
+
+Version 0.2.0-rc.1 adds the optional [ArtificiumUI product](api-guide.md#artificiumui) to the desktop archive. Existing supervision, registration, client editing and MCP interfaces remain compatible. Update the package URLs and lock together, then link ArtificiumUI only in targets using the new views. Test a clean build and check that the installed app still owns every review and write. To revert, restore the previous views, target dependencies and 0.1.0 pins together.
+
 ## Install the packages
 
 For a local trial, [run the pilot](#run-the-pilot) through `npm run test:packed` and use the verified archives in `out/`. For an approved release, choose the exact tag on [GitHub Releases](https://github.com/DavidJBianco/Artificium/releases). Use the download URLs of its four named package assets. GitHub’s automatic source snapshots lack the compiled JavaScript.
@@ -13,7 +17,7 @@ For a local trial, [run the pilot](#run-the-pilot) through `npm run test:packed`
 Set `source` to an absolute directory containing the verified archives or to the version-specific GitHub download directory ending in `/releases/download/<tag>`. Set `version` to the package version without a tag prefix. In the consuming project, select only the dependencies you need. This example adopts all four.
 
 ~~~sh
-version=0.1.0
+version=0.2.0-rc.1
 npm install --ignore-scripts --save-dev \
   "${source:?Set source first}/artificium-build-$version.tgz" \
   "$source/artificium-desktop-$version.tgz"
@@ -73,7 +77,7 @@ Use the [CI workflow](../.github/workflows/pilot.yml) to compare host results. T
 Use the [Lucerna manifest](../apps/lucerna/Package.swift), [Makefile](../apps/lucerna/Makefile) and [builder](../scripts/build.mjs) as one reproducible example. The target is arm64 macOS 15+, Swift tools 5.9 manifests. The local example was exercised with Apple Swift 6.4.4. Record `swift --version` and `xcodebuild -version` on each native runner.
 
 1. Preserve the existing direct `swiftc` command as a rollback target. In a separate temporary SwiftPM executable target include the same entry point, source files, compiler flags and frameworks. Keep assets, helper builds, signing and bundle assembly in Make.
-2. Verify `artificium-desktop-0.1.0.tgz` against the [handoff table](concordium-migration.md#1-establish-parity-and-trial-node-staging) and both `desktopPin` values. In the consumer trial run `npm install --ignore-scripts --save-dev "$trial/artificium-desktop-0.1.0.tgz"` with `trial` pointing to the ignored directory containing the verified archives. Review the lock integrity and perform a clean `npm ci` including development dependencies. Keep the source package out of runtime dependencies and the app bundle. Include the MIT notice.
+2. Verify `artificium-desktop-0.2.0-rc.1.tgz` against its approved checksum and both `desktopPin` values. In the consumer trial run `npm install --ignore-scripts --save-dev "$trial/artificium-desktop-0.2.0-rc.1.tgz"` with `trial` pointing to the ignored directory containing the verified archives. Review the lock integrity and perform a clean `npm ci` including development dependencies. Keep the source package out of runtime dependencies and the app bundle. Include the MIT notice.
 3. From the npm project root, `export ARTIFICIUM_SOURCE="$PWD/node_modules/artificium-desktop"`. Use `.package(path: source)` and `.product(name: "ArtificiumDesktop", package: "artificium-desktop")` as in Lucerna. The package identity follows the directory name. Use fresh SwiftPM caches for a moved build. The [local path dependency](https://docs.swift.org/swiftpm/documentation/packagemanagerdocs/addingdependencies/) has no SwiftPM version constraint or remote lock entry. The npm lock and archive digest pin the source. Leave unrelated Swift pins intact.
 4. Invoke `make -f apps/lucerna/Makefile PROJECT="$project" ISOLATION="$temp" build` from Artificium for the example. In a consumer, copy the build rule into its own Make workflow and pass the same isolated paths as resolution. Use `swift build` with the same options plus `--show-bin-path` to locate the executable. Confirm the npm lock is unchanged. Avoid linking SwiftPM internals into a separate compiler invocation.
 5. Exercise menu startup, commands, duplicate launch, child failure and shutdown in both development and installed bundles. To revert, restore the old source imports, original compiler target and dependency files together. Repeat the installed checks without changing the profile.
@@ -113,7 +117,7 @@ The first reference apps illustrate two startup paths. Lucerna waits for synthet
 3. Validate arguments, check current scope and authorize each call. A cached tool listing grants no access. For a guide, advertise the summary and return the full Markdown only when requested. Verify a normal read works without fetching the guide.
 4. On disconnect, release only that client's resources. If a write loses its reply after dispatch, report the outcome as unknown and inspect state before deciding how to recover. Never replay it automatically.
 
-**0.1.0 transport policy.** Use [transport selection](adr/0012-transport-selection.md) and [the host options](api-guide.md#createhost) to preserve existing behavior. Stdio and session HTTP each occupy persistent slots. Per-request HTTP has no persistent client identity. Calls compete for a separate request budget. Multiple requests can share a session. Check permissions for each call.
+**Transport policy.** Use [transport selection](adr/0012-transport-selection.md) and [the host options](api-guide.md#createhost) to preserve existing behavior. Stdio and session HTTP each occupy persistent slots. Per-request HTTP has no persistent client identity. Calls compete for a separate request budget. Multiple requests can share a session. Check permissions for each call.
 
 ## Choose a client connection
 
@@ -183,5 +187,11 @@ Use the [SwiftPM path dependency](#adopt-swiftpm-from-make) with a locally verif
 
 1. Check the actual archive digest. Older trial archives with the same version contain only the desktop product. For a missing product, check the installed manifest and the package directory name before rebuilding with a fresh isolated SwiftPM cache.
 2. Supply plain display strings from the current model. Offer a flexible width and room for wrapped rows, with scrolling for long reviews. Keep actionable controls outside text selection. On an inspected target or revision change, clear the summary and disable apply until a new review succeeds. A saved setting does not establish a live connection.
-3. When adopting [shared panels](api-guide.md#shared-panels), check that the archive includes `CompanionPanels.swift`. Before changing the app, capture the old view and keyboard mapping. Verify the new shortcuts from a clean profile, confirm that changing a client cannot write, and compare each expanded manual snippet and copied value with its expected registration. Exercise cancellation, stale approval, backup failure and a failed copy with a private pasteboard. Verify appearance after relaunch, narrow layouts and the installed About license. Roll back individual panels by restoring the local view and matching action bindings.
+3. When adopting [shared panels](api-guide.md#shared-panels), check that the archive includes `CompanionPanels.swift`. Before changing the app, capture the old view and keyboard mapping. Verify the new shortcuts from a clean profile, confirm that changing a client cannot write, and compare each expanded manual snippet and copied value with its expected registration. Check the [automatic setup action](family-ui.md#fourth-trial--automatic-setup-and-about) with missing, matching and conflicting entries. Change the file between inspection and approval and verify that the app neither switches actions nor overwrites the edit. Exercise cancellation, backup failure and a failed copy with a private pasteboard. Verify appearance after relaunch, narrow layouts and the installed About license. Roll back individual panels by restoring the local view and matching action bindings.
 4. Run `swift test` in a logged-in Mac session and `npm run verify:macos` with the [provisioned inputs](#run-the-pilot). Inspect both appearances, narrow widths, keyboard and assistive technology behavior in the adopting app. For rollback, restore local views, remove the UI product from the affected targets and restore the prior build-only archive, lock and clean build together. No profile migration is involved.
+
+### Check the license sheet
+
+Use the [shared license sheet](api-guide.md#shared-panels) with the complete UTF-8 text read from the installed bundle. Keep file access and failure guidance in the app. If the symbol is missing, verify the archive contains `CompanionLicenseSheet` and rebuild with the matching digest. The published 0.1.0 archive predates the UI product.
+
+Compare the distributed file byte for byte with the app’s LICENSE. Check one and two credit lines in light and dark modes. Compare the words and punctuation of every displayed paragraph with the file, scroll to the end, and exercise Done and Escape. A missing or blank file should show the recovery message. For unexpected breaks, check the heading and blank lines between paragraphs. Keep the source license intact. To roll back, restore the app’s previous sheet and matching package together.

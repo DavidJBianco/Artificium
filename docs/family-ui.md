@@ -1,6 +1,6 @@
 # Family UI experiment
 
-This reversible macOS trial follows [PRD sections 3 and 4](PRD.md#3-extract-proven-common-behavior) and [Decision 6C](roadmap.md#maintainer-decisions). Creative approval and permanent dependency changes remain open.
+This reversible macOS trial follows [PRD sections 3 and 4](PRD.md#3-extract-proven-common-behavior) and [Decision 6C](roadmap.md#maintainer-decisions). The fifth trial received design approval. Each app qualifies its own dependency update and release.
 
 ## Inventory and decisions
 
@@ -9,7 +9,7 @@ The starting point is Artificium dev `0fa41cb`, Concordium dev `70a9cec` (same t
 | Question | Trial decision and reason |
 | --- | --- |
 | How much identity to share? | Keep the faceted die, warm highlights and distinct base silhouettes. The anvil and open book distinguish the tools at small sizes. Use a serif product name and a system face for tasks. Reserve a full banner for entry points. A compact header preserves useful working space. |
-| One navigation shell? | Keep destinations and routing local. Frequent world and storage administration and a short account workflow need different amounts of space. Prefer Overview, AI Clients and Settings where applicable. Use 4, 8, 12, 16 and 24 point intervals. |
+| One navigation shell? | Keep destinations and routing local. Frequent world and storage administration and a short account workflow need different amounts of space. Start with Overview, Settings and AI Clients where applicable. Use 4, 8, 12, 16 and 24 point intervals. |
 | One readiness state? | Rejected by both applications. Distinguish server, account or pairing, inspected settings, open sessions and work in progress. Zero connections can be normal. An HTTP response need not represent a client. Pair a distinct symbol with an explicit text value. |
 | What crosses the configuration boundary? | The consumers proposed the same six review fields. Share selectable presentation only. Keep the actual command, scope selection, credentials, backup, revision check and separate confirmation with each app. A displayed review grants no authority. |
 | How should recovery work? | Explain the condition and put a specific action beside it. Keep first-run guidance separate from ordinary idle states. Never automatically repeat a write with an unknown outcome. Use current counts or bounded, redacted activity. Keep individual events and notification policy local. |
@@ -52,8 +52,28 @@ Both consumers identified the same client controls, appearance control, setting 
 | Surface | Shared presentation | Consumer responsibility |
 | --- | --- | --- |
 | AI Clients | Match the selector, explanation, access warning, scope, test question and manual instructions. Keep the file and selectable settings snippet under Manual setup. | Supply the correct non-secret snippet, pasteboard and review controls. Inspect only the selected target, present status, check for changes and preserve backup and replacement policy. |
-| Review | Use Review Settings… to open the review. Name an actual change only on its confirmation button. | Confirm the exact command, arguments, scope and consequences. Keep stronger checks for project paths, conflicting settings or destructive changes. |
+| Review | Open a preview with an action specific to the inspected entry. See the [fourth trial](#fourth-trial--automatic-setup-and-about). | Confirm the exact command, arguments, scope and consequences. Keep stronger checks for project paths, conflicting settings or destructive changes. |
 | Settings | Put Appearance first. Use labeled switches and explanations, dividers and an Advanced disclosure with Allow local HTTP connections. | Retain the actual save and restart behavior. Concordium protects workspace changes. Mysterium owns its access token and sign-in constraints. |
 | Help and About | Keep Help last with setup, troubleshooting and About. Use the brand header, version, build, product details, copyright and a View MIT License action. | Supply relevant help, compatibility or service information and the bundled license. Test the in-app license sheet with keyboard dismissal. |
 
 Check expanded and collapsed manual setup, selection changes, copy failure, long paths and stale approval alongside native light and dark captures. Check the settings and Help destinations by action as well as shortcut. Use the matching package and consumer views together when reverting. No profile migration is required.
+
+## Fourth trial · Automatic setup and About
+
+The third trial’s **Review Settings…** label hid the automatic setup path. Keep one prominent action beside the inspected status and leave **Manual setup** available for the generated snippet. Each app supplies the control through the existing configuration slot.
+
+| Inspected entry | Opens a preview | Effect after explicit approval |
+| --- | --- | --- |
+| Missing | Configure Automatically… | Add the proposed registration. |
+| Different | Review Changes… | Replace only the reviewed entry after the app’s required confirmations. |
+| Matching | Review Removal… | Remove only the matching registration. |
+
+When inspection fails, explain how to retry. Do not infer a missing entry. A click must never change intent because the file changed. Check the target and revision before applying. Reject a stale request and let the user review the current state. Test cancellation and unrelated entries as well as the successful change.
+
+Use the About details area for a sentence describing the product in the user’s terms. Follow it with relevant compatibility, connection or independence information. Keep the product credit and any upstream attribution readable. Preserve the full license in the bundle and verify the sheet against that file.
+
+## Fifth trial · Reading the license
+
+The two apps displayed the line endings from different plain-text files. The window then wrapped each of those lines a second time. Both apps can replace the local layout with [CompanionLicenseSheet](api-guide.md#shared-panels). The app loads its own license and controls presentation. The framework preserves the title and credit lines, reflows the body into paragraphs, and keeps the heading and dismissal control visible during scrolling.
+
+Compare the top and bottom of each sheet in both appearances. Check the words against each app’s own license. Credits and attribution belong to the consumer. Display wrapping must never change the document shipped with that product.
