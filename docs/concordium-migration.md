@@ -1,0 +1,95 @@
+# Concordium migration brief
+
+**Owner** — The Codex agent working in Concordium. Make the changes on a Concordium feature branch. Treat Artificium and Mysterium as read-only. The Artificium agent reviews the local feedback and Concordium diff, fixes shared defects in Artificium and supplies new candidates for retesting.
+
+**Goal** — Keep Alpha 2 functionality and the current macOS interface while testing which shared APIs actually reduce maintenance. Leave the redesign for later. A useful result can be a verified adoption, a smaller integration or evidence that a helper should stay local.
+
+## Start here
+
+1. From Concordium, check `git status --short --branch`, read `AGENTS.md`, `docs/roadmap.md`, `docs/architecture.md`, `docs/desktop-checks.md` and the relevant release and test instructions. Preserve existing edits, particularly the roadmap. Start `feature/artificium-migration` from current `dev`, or resume that branch. Use a separate worktree if needed to isolate existing work.
+2. Read the [API guide](api-guide.md), [developer guide](developer-guide.md), [adoption plan](roadmap.md#4-verify-two-independent-adoptions) and [draft coverage](testing.md#draft-coverage). Start with the public documentation as an independent adopter. Record where you needed to inspect implementation details.
+3. Set up the [local feedback file](#local-feedback-only) before changing code. Record actual revisions and any drift from the reference points below. Concordium paths in this brief are relative to its repository root.
+
+| Reference | Reviewed revision |
+| --- | --- |
+| Concordium `dev` | `32ed4dceeebdd9ef179d102ce476c2207b036e5f` · `0.8.0-alpha.2` |
+| Artificium `dev` | `9cfcf0ca2f69c94fa3914e600c6eef45231b460d65f02399556ea7f714650df1` · provisional `0.1.0` · [reference checks](https://github.com/DavidJBianco/Artificium/actions/runs/53055192309) |
+
+## Local feedback only
+
+Maintain **`test-output/artificium-feedback.md`** in the original Concordium checkout so both agents can find it, even if code moves to a worktree. Keep it outside any scratch directory you delete. Reopen the existing file when resuming. Before creating it, and again before each handoff, run these commands in that checkout.
+
+~~~sh
+git check-ignore -v -- test-output/artificium-feedback.md
+git ls-files -- test-output/artificium-feedback.md
+~~~
+
+Expect the repository's `/test-output/` ignore rule and **no tracked entry**. If either check fails, keep the notes outside the checkout and tell the maintainer where to find them. Never stage, commit, force-add, publish, upload or include the feedback in a PR, CI artifact, package or tracked roadmap. Keep it out of cleanup commands. Do not include secrets, personal paths, campaign data, copied logs or credentials. Use fictional reproductions. Keep routine product documentation separate.
+
+Keep a short header with the branch, baseline and candidate commits, package hashes, platform, current phase and next action. Add a finding as soon as you encounter friction. Update the same entry on retest. Use this format for defects, missing features, confusing docs and successful simplifications.
+
+~~~text
+AF-C-001  <short title>  |  blocker / regression / friction / success
+State      open / awaiting Artificium / retest / verified / deferred
+Owner      Concordium / Artificium / maintainer
+Context    phase, public symbol, consumer file and tested pin
+Reproduce  smallest synthetic setup, command or call
+Expected   baseline behavior or documented contract
+Observed   actual result, impact and evidence
+Decision   workaround, cost, requested change or reason to keep local
+Retest     replacement pin, check and result, remaining risk
+~~~
+
+After each phase, summarize code removed versus added, dependency changes, build time, checks passed or skipped, rollback result and **adopt / narrow / defer** recommendation. Flag existing failures separately. At a blocker or checkpoint, give the maintainer the branch or worktree, commit or uncommitted diff status and open IDs. The maintainer can ask the Artificium agent to review the file and diff directly. No automatic cross-chat notification exists.
+
+## 1. Establish parity and trial Node staging
+
+Use Node 24, a logged-in Apple Silicon Mac with Xcode tools, Gitleaks, rclone and a free port 8765. Use disposable homes, profiles, campaign fixtures and simulated GM connections. Do not stop unrelated processes. Keep `CONCORDIUM_LIVE_RELEASE` unset. Real Foundry worlds, hosted services, personal AI client settings, live accounts and publication require separate authorization.
+
+**Baseline.** Run the applicable commands below at the unmodified starting commit in an isolated Concordium checkout. Preserve the original DMG, matching module ZIP and checksums outside the build output before rebuilding. Record known connection and recovery failures. Compare like-for-like builds with the same version inputs. Leave version derivation to `scripts/release.mjs`.
+
+~~~sh
+npm ci
+npm test
+npm run test:companion
+npm run test:menu
+npm run package:macos
+npm run test:installer
+~~~
+
+**Candidate.** Use the already packed archive from `../Artificium/out/` for a disposable trial. These are the reviewed package digests. A matching version alone cannot identify a draft. Verify with `shasum -a 256` before installation. If missing or different, report the discrepancy and obtain a verified candidate from the Artificium agent.
+
+| Archive | SHA-256 |
+| --- | --- |
+| `artificium-build-0.1.0.tgz` | `4071a9d2e9abe52664cc90751fbb21ebc05266d4a98983f610b7817bc4ed6530` |
+| `artificium-server-0.1.0.tgz` | `45d6d8d1ef2aba0639259d783d05945c43942e30826816a9159200df868a9a1b` |
+
+Copy the verified build archive into ignored `test-output/artificium-trial/` in the trial worktree. Install it there from the Concordium root with `npm install --save-dev ./test-output/artificium-trial/artificium-build-0.1.0.tgz`. Inspect the lock diff and repeat `npm ci`. Keep local archive references and trial locks out of commits. Never depend on a sibling source tree at build or run time.
+
+Replace only the extraction, copy and verification portion of `installRuntime` in `scripts/package-macos.mjs`. Keep Concordium's archive acquisition, cache, digest and version pins. Call [`stageNode`](api-guide.md#stagenode) with the absolute archive path, existing private scratch parent, Darwin arm64 target and destinations `MacOS/node` and `Resources/Node-LICENSE.txt`. Copy the two verified files into the already populated `Contents` tree. Replacing that tree would discard app resources.
+
+Repeat the checks above. Test a wrong digest and cleanup. Compare installed Node, license bytes, CLI, native binding, document reader, notices, signatures, module identity and registration. Ensure the build helper stays out of the app. Verify mount, copy, eject, launch, owned child, local MCP, simulated pairing, retained settings and campaign files, replacement and shutdown through `tests/installer.js`.
+
+Use `CONCORDIUM_PREVIOUS_DIR` with a verified earlier installer set for a genuine upgrade. Test Alpha 2 to a later candidate when one exists. Record same-version replacement separately. Never manufacture a version bump to pass this gate. Restore the original packager, manifest and lock together in an isolated copy and repeat the build and installed checks. Preserve the trial diff.
+
+## 2. Prove one complete workflow
+
+Keep each subsequent change independently reversible. First reproduce the following workflow against the baseline, then repeat after each integration. Before replacing any working path, identify the duplicated code it removes and the new obligations it adds. If a draft API cannot preserve a contract, leave that path intact and add a finding.
+
+Start from the companion, connect a local MCP client through the installed command, pair the synthetic GM tab, inspect a fictional actor, restart the companion and verify the correct world, access and pairing. Check that disconnecting one client leaves another usable. Exercise offline preparation as well. Report missing simulation coverage honestly.
+
+| Boundary | Trial and acceptance criteria |
+| --- | --- |
+| SDK and capabilities | Trial the verified `artificium-server` archive as a runtime dependency. Verify its exact SDK v2 and Zod peers against the lock. Preserve schemas, annotations, errors, tool names, resource URIs, adapter selection and lazy guide delivery. Test changed permissions and stale calls. Keep direct SDK access where the catalog cannot express a contract. |
+| Supervision and setup | Evaluate [`ArtificiumDesktop`](api-guide.md#artificiumdesktop) using a disposable source fixture at the reviewed revision, as in [the builder](../scripts/build.mjs). Preserve the sidebar, preferences, existing control protocol, registration arguments, safe edits and installed/development differences. Check duplicate owners, deliberate stop, reopen, failure, restart and quit. No shared UI product is available. |
+| Transport and recovery | Preserve the stdio control handshake and target selection in `server/stdio.ts` and `server/local.ts`. Keep bridge pairing, permissions, storage, GM operations and write safeguards in Concordium. Track backend work separately from clients. Report a lost write reply as unknown and inspect before retrying. |
+
+**HTTP compatibility checkpoint.** Concordium currently handles `/mcp`, named targets and GM WebSocket upgrades on one listener in `server/index.ts`. The draft host owns its listener and accepts explicit paths. It cannot simply take over that port. Test this boundary separately. Record any missing integration hook. Preserve the existing handler while blocked.
+
+Before switching, inventory required clients and test [the session policy](adr/0007-protocol-compatibility.md). Stateful HTTP uses 2025-11-25 and excludes modern-only 2026-07-28 HTTP. Verify loopback, host, origin, bearer, size limits, per-request target checks, isolation across named routes, shared stdio/HTTP capacity, overlapping calls, expiry and reconnect. Keep the GM bridge functional with MCP HTTP disabled. Escalate any loss of supported behavior before accepting it. Never silently add a fallback or weaken validation.
+
+## 3. Hand off the trial
+
+Keep working on independent checks when a framework gap blocks one path. Retest fixes against a newly verified pin. Rehearse rollback for each boundary, including the prior compiler commands and handler. Follow Concordium's privacy hooks and staged review policy for any authorized commits.
+
+Before merging an adoption, require approved immutable release pins, a reviewed lock, clean CI without sibling checkouts, matching notices and a verified installed build. Separate live GM/player, actual AI client, first-install and release checks from synthetic evidence. Leave unverified cases open. Report the smallest useful next change and any maintainer decisions. Do not tag, release or change either other project.
