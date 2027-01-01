@@ -24,6 +24,19 @@ The starting point is Artificium dev `0fa41cb`, Concordium dev `70a9cec` (same t
 
 ## Negotiated choices
 
-Both teams reviewed three renders before implementation. Select the navy and teal sidebar design for Concordium. Use a compact amethyst dashboard with separate AI Clients, Settings and activity views in Mysterium. The alternate sidebar would require several new destinations for a short workflow. Revisit it when those destinations exist. Keep a common product heading, warm highlights and grouped status rows in both designs.
+Both teams reviewed three renders. The first trial paired a navy and teal sidebar in Concordium with an amethyst dashboard in Mysterium. The first Mysterium sidebar sketch introduced separate Account and Help pages. The compact version kept setup short but distributed navigation across the heading, page and footer. The maintainer liked the colors and asked for closer layouts.
 
 Concordium requested a smaller header outside Overview. Mysterium needed wrapping and full review details. Both requested a read-only summary after comparing client setup directly. None of these needs requires a shared navigation controller, preference store, setup state machine or event log. Each app can replace any of the three views without changing server or data contracts.
+
+## Second trial · Common navigation
+
+Use the same landmarks at normal window widths. Keep the dashboard in Mysterium as Overview. Its four existing destinations justify a sidebar without adding account or help pages. Retain the separate Keychain introduction. On narrow windows Mysterium can replace the sidebar with a page menu while keeping the selection and shortcuts.
+
+| Landmark | Review criterion |
+| --- | --- |
+| Sidebar | Use a 204 point column with 12 point side insets. Put Overview and AI Clients first. Give the selected item a filled background, heavier text and the accessibility selection trait. Keep Command-1, Command-2 and Command-comma available outside modal workflows. |
+| Overview | Place the prominent product header above the content pane. Align the page title and server action above the independent status rows. Give the next useful action a clear label. Keep the menu bar reminder at the foot of the expanded sidebar. |
+| Other pages | Move the compact product mark to the sidebar foot. Keep a title, relevant live status and divider above the scrolling controls. Use 24 point horizontal margins at normal width. |
+| AI Clients | Select the client first. Explain the access granted and show the applicable scope. Keep review, consent and safeguards local. Changing the selection alone must never write a file. |
+
+Compare both appearances at the same scale and exercise the same tasks in both applications. Check the smaller window separately, including keyboard navigation, resizing with a selection and cancellation during review. Keep the sidebar as a convention while the teams evaluate the adaptive behavior. A future shared row could remove duplicated styling if both apps retain control over selection, shortcut routing and the onboarding gate. This experiment leaves the migration baseline and public API unchanged.
