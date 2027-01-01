@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn, execFileSync, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
-import { mkdtemp, mkdir, rm, readFile, writeFile, access, realpath } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, readFile, writeFile, access, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -83,17 +83,29 @@ function refused(app) {
   assert.equal(result.stdout, '')
 }
 
+function duplicate(app) {
+  const result = spawnSync(app.executable, ['--drive-ui'], { cwd, env, timeout: 8000 })
+  assert.equal(result.status, 2)
+}
+
+async function reopen(app, state) {
+  await expectState(app, state, 'close', false)
+  duplicate(app)
+  // Only the original owner's reopen callback can report a visible window here.
+  await expectState(app, state)
+  refused(app)
+}
+
 async function launch(app) {
   app.shell = spawn(app.executable, ['--drive-ui'], { cwd, env, stdio: ['pipe', 'pipe', 'inherit'] })
   app.exit = once(app.shell, 'exit')
   app.events = createInterface({ input: app.shell.stdout })[Symbol.asyncIterator]()
   if (app.name === 'Lucerna') {
     await expectState(app, 'waiting')
-    refused(app)
+    await reopen(app, 'waiting')
     await expectState(app, 'ready', 'toggle')
   } else await expectState(app, 'ready')
-  const duplicate = spawnSync(app.executable, ['--drive-ui'], { cwd, env, timeout: 8000 })
-  assert.equal(duplicate.status, 2)
+  duplicate(app)
 }
 
 async function read(app, client) {
@@ -249,6 +261,44 @@ async function exerciseHttp(app) {
   console.log(app.name, 'both HTTP generations and stdio coexistence passed')
 }
 
+// Keep another copy of the installed server alive independently of the UI.
+// This makes contention deterministic without suspending a process or racing EOF.
+async function survivingServer(app) {
+  const profile = join(home, '.artificium-' + app.name.toLowerCase())
+  const socket = join(profile, 'mcp.sock')
+  const config = join(profile, 'http.json')
+  const entry = join(app.bundle, 'Contents/Resources/server.mjs')
+  const owner = spawn(app.registered.command, [entry, '--http'], {
+    cwd, env: { ...env, ARTIFICIUM_LAUNCH: 'previous' }, stdio: ['pipe', 'ignore', 'inherit']
+  })
+  const exited = once(owner, 'exit')
+  try {
+    if (app.name === 'Lucerna') owner.stdin.write('library synthetic\n')
+    for (let attempt = 0; attempt < 200; attempt++) {
+      assert.equal(owner.exitCode, null)
+      try { if ((await stat(socket)).isSocket()) break }
+      catch (error) { if (error.code !== 'ENOENT') throw error }
+      await delay(25)
+    }
+    const before = await stat(socket)
+    const settings = await readFile(config)
+    const active = await connect(app)
+    await expectState(app, 'failed', 'toggle')
+    assert.equal((await stat(socket)).ino, before.ino)
+    assert.ok((await readFile(config)).equals(settings), 'Owner configuration changed')
+    await read(app, active.client)
+    await disconnect(await connect(app, true))
+    await disconnect(active)
+    owner.stdin.end()
+    assert.deepEqual(await bounded(exited, 'previous owner shutdown'), [0, null])
+    refused(app)
+    console.log(app.name, 'preserved the existing server during contention')
+  } finally {
+    if (owner.exitCode === null && owner.signalCode === null) owner.kill('SIGKILL')
+    await exited
+  }
+}
+
 async function exercise(app) {
   await launch(app)
   if (app.name === 'Tabula') {
@@ -277,9 +327,11 @@ async function exercise(app) {
   await gone(first.relay)
   await disconnect(first)
   refused(app)
+  if (app.name === 'Lucerna') await reopen(app, 'stopped')
   await expectState(app, 'stopped', 'close', false)
   await expectState(app, 'stopped', 'show')
   refused(app)
+  await survivingServer(app)
   await expectState(app, 'ready', 'http')
   await exerciseHttp(app)
   process.kill(app.pid, 'SIGKILL')

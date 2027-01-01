@@ -38,7 +38,9 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
                 applicationOwner = try ApplicationInstance(file: profile.appendingPathComponent("app.lock"),
                     namespace: "org.artificium.lucerna.reopen") { [weak self] in
                         guard let self, self.window != nil else { return }
+                        let hidden = !self.window.isVisible
                         self.show()
+                        if self.driven && hidden { self.report() }
                     }
                 guard applicationOwner != nil else { exit(2) }
             }
