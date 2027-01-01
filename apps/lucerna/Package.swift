@@ -10,6 +10,7 @@ let package = Package(
     platforms: [.macOS("15.0")],
     dependencies: [.package(path: fixture)],
     targets: [.executableTarget(name: "Lucerna", dependencies: [
+        .product(name: "ArtificiumUI", package: "artificium-desktop"),
         .product(name: "ArtificiumDesktop", package: "artificium-desktop")
     ], path: "Sources")]
 )

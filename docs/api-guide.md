@@ -11,6 +11,7 @@ Follow the [installation guide](developer-guide.md#install-the-packages) for the
 | `artificium-server` | [`defineTool`, `checkCatalog` and `registerCatalog`](#checkcatalog-and-registercatalog) | Validate app-owned definitions, publish tools and guides, refresh availability. |
 | `artificium-clients` | [`clientFile`, `inspectClient`, `applyClient`](#automatic-client-configuration) | Review and edit one registration at a time. |
 | `artificium-desktop` (SwiftPM product `ArtificiumDesktop`) | [`ApplicationInstance`, `ProfileLock`, `ServerRegistration`, `ServerSupervisor`](#artificiumdesktop) | Own a macOS profile, generate client settings and supervise a server. |
+| `artificium-desktop` (optional SwiftPM product `ArtificiumUI`) | [`CompanionHeader`, `CompanionStatusRow`, `ClientReviewSummary`](#artificiumui) | Present identity, state and a selectable review on macOS. |
 
 This is the public draft API at this revision. Import from the package root. The apps, test drivers and build scripts are examples and tooling. The synthetic MCP tools `list_documents` and `list_notes` belong to the apps. Both [local consumer trials](roadmap.md#4-verify-two-independent-adoptions) passed.
 
@@ -308,3 +309,30 @@ The application supplies both functions. Keep the supervisor alive and install c
 - **Cooperative shutdown** sends EOF without signals, including after a readiness, timeout or control failure. A positive finite deadline reports a still-running child once through `onShutdownDelay`. The state remains `stopping` or `failing`. Restart, new writes and duplicate stop requests remain blocked until exit. A nonzero exit or signal during a cooperative stop reports failure. A stuck child may require manual intervention. Keep the UI responsive and ownership intact.
 - **External shutdown** consults `confirmsExternalStop` synchronously only when a ready child exits normally with code zero without a local stop. Return true for an independently verified, authorized stop of that exact launch. Otherwise the default is `failed` with `.exited(0)`. A startup exit, signal, nonzero code or prior failure cannot be cleared through this hook. The app owns the evidence, such as a one-use acknowledgement tied to the generation, process and verified app instance. An unverified PID, a stale file or the exit code alone is insufficient. Make evidence available before exit. The final stdout callback may arrive too late.
 - **Recovery** requires checking the actual result of any operation in progress. Neither a clean exit nor a deadline proves a write was committed. Never automatically replay a write. To roll back, restore the prior supervisor wiring and its matching build dependency together.
+
+## ArtificiumUI
+
+An optional SwiftPM product in the same [build-only archive](developer-guide.md#opt-in-to-swiftui). It has no dependency on the server or desktop product. These SwiftUI views take display strings, retain no application state and do no I/O. The trial uses English field labels. See the [family experiment](family-ui.md).
+
+~~~swift
+import SwiftUI
+import ArtificiumUI
+
+struct Review: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            CompanionHeader(title: "Library", subtitle: "Local documents",
+                icon: Image(systemName: "book"), style: .compact)
+            CompanionStatusRow(title: "Server", value: "Stopped", tone: .neutral)
+            ClientReviewSummary(client: "Editor", scope: "Project", transport: "stdio",
+                destination: "Draft/.mcp.json", change: "Add Library",
+                risk: "This project may be shared.")
+        }
+        .padding()
+    }
+}
+~~~
+
+- `CompanionHeader(title: String, subtitle: String? = nil, icon: Image, style: CompanionHeaderStyle = .prominent)` uses a decorative image and a serif heading. Select `.compact` for a sidebar. The host supplies contrast, margins and background.
+- `CompanionStatusRow(title: String, value: String, tone: StatusTone, detail: String? = nil)` combines the text for accessibility. Pick `.neutral`, `.working`, `.ready`, `.warning` or `.error` for a redundant static symbol. State the condition in words. The value stacks below its label when space runs out. Put recovery controls beside the row, outside its accessibility group.
+- `ClientReviewSummary(client: String, scope: String, transport: String, destination: String, change: String, risk: String? = nil)` presents selectable, wrapping text. Omit risk when none applies. Show the reviewed registration and any required confirmations separately. Never pass credentials or raw settings. Only the app can authorize or execute [a reviewed change](#automatic-client-configuration).

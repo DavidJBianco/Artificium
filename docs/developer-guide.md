@@ -176,3 +176,11 @@ Use this handoff format for another developer or agent.
 - **Next owner** — Identify any consumer work or release decision that still needs separate authorization.
 
 Framework work can finish with a tested candidate and this handoff. Each application maintainer decides whether and when to adopt it.
+
+## Opt in to SwiftUI
+
+Use the [SwiftPM path dependency](#adopt-swiftpm-from-make) with a locally verified candidate containing [ArtificiumUI](api-guide.md#artificiumui). Add `.product(name: "ArtificiumUI", package: "artificium-desktop")` to each target importing it. Compare [Lucerna](../apps/lucerna/Package.swift) with [Tabula](../apps/tabula/Package.swift) and the [example shell](../apps/support/ExampleShell.swift). No resource bundle, remote resolution or additional server dependency is needed.
+
+1. Check the actual archive digest. Older trial archives with the same version contain only the desktop product. For a missing product, check the installed manifest and the package directory name before rebuilding with a fresh isolated SwiftPM cache.
+2. Supply plain display strings from the current model. Offer a flexible width and room for wrapped rows, with scrolling for long reviews. Keep actionable controls outside text selection. On an inspected target or revision change, clear the summary and disable apply until a new review succeeds. A saved setting does not establish a live connection.
+3. Run `swift test` in a logged-in Mac session and `npm run verify:macos` with the [provisioned inputs](#run-the-pilot). Inspect both appearances, narrow widths, keyboard and assistive technology behavior in the adopting app. For rollback, restore local views, remove the UI product from the affected targets and restore the prior build-only archive, lock and clean build together. No profile migration is involved.

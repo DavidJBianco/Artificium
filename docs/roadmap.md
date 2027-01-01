@@ -143,6 +143,11 @@ Continue local porting with verified archives and isolated trial locks. Keep mac
 - [x] Confirm clean builds without sibling sources and rehearse rollback to each prior trial.
 - [ ] After separate approval and publication, replace local archives with immutable pins. Qualify both products in clean CI on macOS 15 and 26 and test real version upgrades. Keep live verification and release approvals separate per application.
 
+### Optional macOS presentation experiment
+
+- [x] Compare both consumers and prototype [independent native views](family-ui.md). Offer the optional UI product through the same verified Swift archive.
+- [ ] Qualify both adoptions, confirm keyboard and assistive technology behavior on supported systems and obtain creative approval before selecting permanent pins.
+
 ### 5. Deliver Windows, then Linux
 
 At the start of each port, confirm or revise its provisional OS and CPU target, then select the native CI and desktop test environment. Compare toolkit options, evaluate installer and update trust, and review [porting risks](inventory.md#porting-risks) against the [platform boundaries](architecture.md#platform-boundaries). Record supported features and unresolved gaps for each consumer.

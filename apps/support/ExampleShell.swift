@@ -1,5 +1,9 @@
 import AppKit
 import ArtificiumDesktop
+#if canImport(ArtificiumUI)
+import ArtificiumUI
+import SwiftUI
+#endif
 
 // Compiled into each example. This is fixture wiring, outside the library.
 @MainActor
@@ -12,6 +16,10 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     private var status: NSStatusItem!
     private var window: NSWindow!
     private var toggle: NSButton!
+    #if canImport(ArtificiumUI)
+    private let overview = NSHostingView(rootView: AnyView(EmptyView()))
+    private var destination: String?
+    #endif
     private var state = "stopped"
     private let server: ServerSupervisor
     private var http: NSButton!
@@ -84,12 +92,20 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
 
         window = NSWindow(contentRect: NSMakeRect(0, 0, 675, 265), styleMask: [.titled, .closable],
                           backing: .buffered, defer: false)
+        #if canImport(ArtificiumUI)
+        window.setContentSize(NSSize(width: 700, height: 475))
+        #endif
         window.isReleasedWhenClosed = false
         window.center()
         toggle = NSButton(title: "", target: self, action: #selector(clicked))
+        #if canImport(ArtificiumUI)
+        overview.widthAnchor.constraint(equalToConstant: 400).isActive = true
+        let explanation = overview
+        #else
         let explanation = NSTextField(labelWithString: requiresConsent
             ? "Use a simulated account to browse fictional documents."
             : "Browse fictional notes without a workspace.")
+        #endif
         http = NSButton(checkboxWithTitle: "Enable local HTTP for this launch", target: nil, action: nil)
         let stack = NSStackView(views: [explanation, http, toggle])
         stack.orientation = .vertical
@@ -130,6 +146,9 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     }
 
     @objc private func resetSetup() {
+        #if canImport(ArtificiumUI)
+        present(nil)
+        #endif
         revision = ""
         install.isEnabled = false
         remove.isEnabled = false
@@ -158,6 +177,9 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
                   let result = try JSONSerialization.jsonObject(with: data) as? [String: String],
                   let version = result["revision"], let status = result["state"]
             else { throw CocoaError(.fileReadUnknown) }
+            #if canImport(ArtificiumUI)
+            present(result["file"], status: status)
+            #endif
             revision = version
             install.isEnabled = status == "missing" || status == "configured"
             remove.isEnabled = status == "configured"
@@ -168,6 +190,42 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
         }
         if driven { report() }
     }
+
+    // Lucerna opts in. Tabula builds the same controls with its local AppKit label.
+    #if canImport(ArtificiumUI)
+    private func present(_ file: String?, status: String = "") {
+        destination = file
+        let tone: StatusTone
+        switch state {
+        case "ready": tone = .ready
+        case "failed", "failing": tone = .error
+        case "starting", "stopping": tone = .working
+        default: tone = .neutral
+        }
+        let title = name
+        let value = state.capitalized
+        let client = target.titleOfSelectedItem ?? ""
+        let scope = targets[target.indexOfSelectedItem] == "claude-code" ? "Project" : "User"
+        let change: String
+        switch status {
+        case "missing": change = "Add registration"
+        case "configured": change = "Keep or remove"
+        default: change = "No change"
+        }
+        let method = transport.titleOfSelectedItem ?? ""
+        overview.rootView = AnyView(VStack(alignment: .leading, spacing: 12) {
+            CompanionHeader(title: title, subtitle: "Use a simulated account to browse fictional documents.",
+                icon: Image(nsImage: NSApp.applicationIconImage), style: .compact)
+            CompanionStatusRow(title: "Server", value: value, tone: tone)
+            if let file {
+                Divider()
+                ClientReviewSummary(client: client, scope: scope, transport: method, destination: file,
+                    change: change,
+                    risk: status == "different" ? "A different registration already exists." : nil)
+            }
+        })
+    }
+    #endif
 
     @objc private func show() {
         window.makeKeyAndOrderFront(nil)
@@ -270,11 +328,14 @@ final class ExampleShell: NSObject, NSApplicationDelegate {
     }
 
     private func report() {
-        let event: [String: Any] = [
+        var event: [String: Any] = [
             "state": state, "pid": server.pid ?? 0, "setup": feedback.stringValue,
             "menu": status.button?.title == name && status.menu?.items.count == 3 && status.isVisible,
             "window": window.isVisible, "registration": try! JSONSerialization.jsonObject(with: registration.json(named: name))
         ]
+        #if canImport(ArtificiumUI)
+        event["destination"] = destination
+        #endif
         let bytes = try! JSONSerialization.data(withJSONObject: event)
         FileHandle.standardOutput.write(bytes + Data([10]))
     }

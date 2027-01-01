@@ -9,7 +9,7 @@ Artificium 0.1.0 has four independently selectable packages under one version. B
 | Package | Install as | What it provides |
 | --- | --- | --- |
 | [`artificium-build`](docs/api-guide.md#stagenode) | Development dependency | Verify and stage a pinned Node runtime and license for an Apple Silicon Mac bundle. |
-| [`artificium-desktop`](docs/api-guide.md#artificiumdesktop) | Development dependency | Compile `ArtificiumDesktop` with SwiftPM for server supervision, single-instance behavior and registration snippets. |
+| [`artificium-desktop`](docs/api-guide.md#artificiumdesktop) | Development dependency | Compile `ArtificiumDesktop` with SwiftPM for server supervision, single-instance behavior and registration snippets. Optionally link [ArtificiumUI](docs/api-guide.md#artificiumui) for native presentation. |
 | [`artificium-server`](docs/api-guide.md#createhost) | Runtime dependency | Serve MCP over stdio and optional authenticated loopback HTTP with SDK v2, admission limits and catalogs. |
 | [`artificium-clients`](docs/api-guide.md#automatic-client-configuration) | Optional runtime dependency | Review and apply settings for Codex, Claude Desktop and Claude Code projects. |
 
