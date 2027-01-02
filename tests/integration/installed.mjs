@@ -48,6 +48,7 @@ async function expectState(app, state, command, visible = true) {
   assert.ok(!done, app.name + ' exited before ' + state)
   const event = JSON.parse(value)
   assert.equal(event.state, state)
+  if (!event.setup || event.setup === 'Check settings') assert.equal(event.destination, undefined)
   assert.equal(event.window, visible)
   assert.equal(event.menu, true)
   // Foundation may return the decomposed spelling of the same APFS path.
@@ -324,7 +325,10 @@ async function exerciseSetup(app, http) {
   ]) {
     if (http && target === 'claude-desktop') continue
     const file = join(fixtures, path)
-    await action(target + (http ? '-http' : ''), 'Missing')
+    const review = await expectState(app, 'ready', target + (http ? '-http' : ''))
+    assert.equal(review.setup, 'Missing')
+    if (app.name === 'Lucerna') assert.equal(review.destination.normalize(), file.normalize())
+    else assert.equal(review.destination, undefined)
     await action('configure', 'Configured')
     await action('configure', 'Configured')
     const text = await readFile(file, 'utf8')

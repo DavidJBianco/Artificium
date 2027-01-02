@@ -1,6 +1,6 @@
 {
   "name": "artificium-server",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "description": "Provisional MCP SDK v2 host and capability helpers",
   "type": "module",
   "license": "MIT",

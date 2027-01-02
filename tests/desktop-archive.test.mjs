@@ -8,7 +8,8 @@ import { checkDesktopInputs } from '../scripts/packed.mjs'
 test('new Swift sources and tests require archive review, including nested files', async t => {
   const root = await mkdtemp(join(tmpdir(), 'Desktop inputs '))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const trees = ['Sources/ArtificiumDesktop', 'tests/ArtificiumDesktopTests']
+  const trees = ['Sources/ArtificiumDesktop', 'tests/ArtificiumDesktopTests',
+    'Sources/ArtificiumUI', 'tests/ArtificiumUITests']
   for (const path of trees) await cp(path, join(root, path), { recursive: true })
   await checkDesktopInputs(root)
   for (const path of trees) {

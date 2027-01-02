@@ -17,15 +17,17 @@ export async function install(app) {
   assert.equal(record.target, 'darwin-arm64')
   assert.equal(record.version, '1.0.0')
   assert.equal(record.node, '24.24.0')
-  const desktop = await readFile('out/artificium-desktop-0.1.0.tgz')
-  assert.equal(record.desktopPin, createHash('sha256').update(desktop).digest('hex') + '  artificium-desktop-0.1.0.tgz')
-  const clients = await readFile('out/artificium-clients-0.1.0.tgz')
-  assert.equal(record.clientPin, createHash('sha256').update(clients).digest('hex') + '  artificium-clients-0.1.0.tgz')
-  const server = await readFile('out/artificium-server-0.1.0.tgz')
-  assert.equal(record.serverPin, createHash('sha256').update(server).digest('hex') + '  artificium-server-0.1.0.tgz')
-  assert.equal(record.pin, (await readFile('out/artificium-build-0.1.0.tgz.sha256', 'utf8')).trim())
-  const packed = await readFile('out/artificium-build-0.1.0.tgz')
-  assert.equal(record.pin, createHash('sha256').update(packed).digest('hex') + '  artificium-build-0.1.0.tgz')
+  const { version } = JSON.parse(await readFile('packages/build/package.json', 'utf8'))
+  for (const [component, pin] of [
+    ['desktop', record.desktopPin], ['clients', record.clientPin],
+    ['server', record.serverPin], ['build', record.pin]
+  ]) {
+    const filename = `artificium-${component}-${version}.tgz`
+    const file = join('out', filename)
+    const hash = createHash('sha256').update(await readFile(file)).digest('hex')
+    assert.equal(pin, hash + '  ' + filename)
+    assert.equal(pin, (await readFile(file + '.sha256', 'utf8')).trim())
+  }
   assert.equal(record.sha256, createHash('sha256').update(await readFile(dmg)).digest('hex'))
   console.log('Installing', record)
   run('hdiutil', 'verify', dmg)
