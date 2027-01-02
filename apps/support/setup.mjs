@@ -18,5 +18,5 @@ try {
   const setup = { client, name, home, project, connection }
   const result = action === 'check' ? inspectClient(setup)
     : applyClient(setup, revision, action, join(process.cwd(), 'Recovery'))
-  process.stdout.write(JSON.stringify({ state: result.state, revision: result.revision }))
+  process.stdout.write(JSON.stringify({ state: result.state, file: result.file, revision: result.revision }))
 } catch { process.exitCode = 1 }

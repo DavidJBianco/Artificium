@@ -1,6 +1,6 @@
 # Artificium API guide
 
-**Provisional macOS API · 0.1.0** · [Setup](developer-guide.md#run-the-pilot) · [Troubleshooting](developer-guide.md#troubleshooting) · [Four packages](../README.md#choose-packages)
+**Provisional macOS API · 0.2.0-rc.1** · [Setup](developer-guide.md#run-the-pilot) · [Troubleshooting](developer-guide.md#troubleshooting) · [Four packages](../README.md#choose-packages)
 
 Follow the [installation guide](developer-guide.md#install-the-packages) for the four archives. Identify development builds by revision and digest. Earlier 0.1.0 trials used different archives.
 
@@ -11,6 +11,7 @@ Follow the [installation guide](developer-guide.md#install-the-packages) for the
 | `artificium-server` | [`defineTool`, `checkCatalog` and `registerCatalog`](#checkcatalog-and-registercatalog) | Validate app-owned definitions, publish tools and guides, refresh availability. |
 | `artificium-clients` | [`clientFile`, `inspectClient`, `applyClient`](#automatic-client-configuration) | Review and edit one registration at a time. |
 | `artificium-desktop` (SwiftPM product `ArtificiumDesktop`) | [`ApplicationInstance`, `ProfileLock`, `ServerRegistration`, `ServerSupervisor`](#artificiumdesktop) | Own a macOS profile, generate client settings and supervise a server. |
+| `artificium-desktop` (optional SwiftPM product `ArtificiumUI`) | [Header, status and review](#artificiumui), [client, settings and About views](#shared-panels) | Present identity, state and a selectable review on macOS. |
 
 This is the public draft API at this revision. Import from the package root. The apps, test drivers and build scripts are examples and tooling. The synthetic MCP tools `list_documents` and `list_notes` belong to the apps. Both [local consumer trials](roadmap.md#4-verify-two-independent-adoptions) passed.
 
@@ -63,7 +64,7 @@ After [provisioning the archive and creating the package](developer-guide.md#run
 
 ~~~sh
 archive="$PWD/.cache/node.tar.gz"
-package="$PWD/out/artificium-build-0.1.0.tgz"
+package="$PWD/out/artificium-build-0.2.0-rc.1.tgz"
 example="$(mktemp -d)"
 cd "$example"
 printf '%s\n' '{"private":true}' > package.json
@@ -107,7 +108,7 @@ Expect `MacOS/node` and `Resources/Node-LICENSE` on separate lines. The script r
 
 ## createHost
 
-Install the local `out/artificium-server-0.1.0.tgz` from [the packed build](developer-guide.md#run-the-pilot) alongside the [exact SDK and Zod peers](../packages/server/package.json). The package ships JavaScript and TypeScript declarations. Import named functions directly. See [Tabula's dependency lock](../apps/tabula/package-lock.json) and [headless entry point](../apps/tabula/headless.mjs).
+Install the local `out/artificium-server-0.2.0-rc.1.tgz` from [the packed build](developer-guide.md#run-the-pilot) alongside the [exact SDK and Zod peers](../packages/server/package.json). The package ships JavaScript and TypeScript declarations. Import named functions directly. See [Tabula's dependency lock](../apps/tabula/package-lock.json) and [headless entry point](../apps/tabula/headless.mjs).
 
 This complete example runs under Node 22.13.0 or later in the 22.x line, or Node 24, as an ESM file in the workspace after `npm run build`. Connect to it as a stdio subprocess. Only MCP messages belong on stdout.
 
@@ -232,7 +233,7 @@ Return a tool with the declared name. Keep its output contract stable. The facto
 
 ## Automatic client configuration
 
-Install the separate runtime archive `artificium-clients-0.1.0.tgz` only in apps that edit settings. Include both parser licenses. Use these synchronous operations in a short-lived helper or worker outside MCP request dispatch. The app owns consent, the trusted paths, command, allowed transports and recovery directory. Never expose a settings writer as an MCP tool.
+Install the separate runtime archive `artificium-clients-0.2.0-rc.1.tgz` only in apps that edit settings. Include both parser licenses. Use these synchronous operations in a short-lived helper or worker outside MCP request dispatch. The app owns consent, the trusted paths, command, allowed transports and recovery directory. Never expose a settings writer as an MCP tool.
 
 ~~~ts
 import { inspectClient, applyClient, type Setup } from 'artificium-clients'
@@ -308,3 +309,88 @@ The application supplies both functions. Keep the supervisor alive and install c
 - **Cooperative shutdown** sends EOF without signals, including after a readiness, timeout or control failure. A positive finite deadline reports a still-running child once through `onShutdownDelay`. The state remains `stopping` or `failing`. Restart, new writes and duplicate stop requests remain blocked until exit. A nonzero exit or signal during a cooperative stop reports failure. A stuck child may require manual intervention. Keep the UI responsive and ownership intact.
 - **External shutdown** consults `confirmsExternalStop` synchronously only when a ready child exits normally with code zero without a local stop. Return true for an independently verified, authorized stop of that exact launch. Otherwise the default is `failed` with `.exited(0)`. A startup exit, signal, nonzero code or prior failure cannot be cleared through this hook. The app owns the evidence, such as a one-use acknowledgement tied to the generation, process and verified app instance. An unverified PID, a stale file or the exit code alone is insufficient. Make evidence available before exit. The final stdout callback may arrive too late.
 - **Recovery** requires checking the actual result of any operation in progress. Neither a clean exit nor a deadline proves a write was committed. Never automatically replay a write. To roll back, restore the prior supervisor wiring and its matching build dependency together.
+
+## ArtificiumUI
+
+An optional SwiftPM product in the same [build-only archive](developer-guide.md#opt-in-to-swiftui). It has no dependency on the server or desktop product. These SwiftUI views present supplied values. App callbacks and bindings own effects and persistent state. The trial uses English field labels. See the [family experiment](family-ui.md).
+
+~~~swift
+import SwiftUI
+import ArtificiumUI
+
+struct Review: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            CompanionHeader(title: "Library", subtitle: "Local documents",
+                icon: Image(systemName: "book"), style: .compact)
+            CompanionStatusRow(title: "Server", value: "Stopped", tone: .neutral)
+            ClientReviewSummary(client: "Editor", scope: "Project", transport: "stdio",
+                destination: "Draft/.mcp.json", change: "Add Library",
+                risk: "This project may be shared.")
+        }
+        .padding()
+    }
+}
+~~~
+
+- `CompanionHeader(title: String, subtitle: String? = nil, icon: Image, style: CompanionHeaderStyle = .prominent)` uses a decorative image and a serif heading. Select `.compact` for a sidebar. The host supplies contrast, margins and background.
+- `CompanionStatusRow(title: String, value: String, tone: StatusTone, detail: String? = nil)` combines the text for accessibility. Pick `.neutral`, `.working`, `.ready`, `.warning` or `.error` for a redundant static symbol. State the condition in words. The value stacks below its label when space runs out. Put recovery controls beside the row, outside its accessibility group.
+- `ClientReviewSummary(client: String, scope: String, transport: String, destination: String, change: String, risk: String? = nil)` presents selectable, wrapping text. Omit risk when none applies. Show the reviewed registration and any required confirmations separately. Never pass credentials or raw settings. Only the app can authorize or execute [a reviewed change](#automatic-client-configuration).
+
+### Shared panels
+
+The panel views accept app-owned bindings, content and actions. Use them individually. Keep state changes on the main actor. A change in selection chooses the client to inspect. The app still owns every read, review and write. This example assumes both clients have a missing entry. The callback opens a review of the selected target.
+
+~~~swift
+import SwiftUI
+import ArtificiumUI
+
+struct Setup: View {
+    @State private var client = "Editor"
+    @State private var theme = "system"
+    let copy: (String) -> Bool
+    let review: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            CompanionAppearanceRow(selection: $theme, system: "system", light: "light", dark: "dark")
+            Divider()
+            CompanionClientPanel(selection: $client, clients: ["Editor", "Reader"], label: { $0 },
+                busy: false, hint: nil, warning: "Only connect trusted clients.",
+                scope: "Current user · library · stdio", question: "List local documents.",
+                file: client + "/settings.json", instructions: "Keep existing entries.",
+                snippet: #"{"mcpServers":{"library":{"command":"/Example/Library"}}}"#, copy: copy) {
+                    Button("Configure Automatically…") { review(client) }
+                }
+        }.padding()
+    }
+}
+~~~
+
+- `CompanionClientPanel(selection: Binding<Client>, clients: [Client], label: @escaping (Client) -> String, busy: Bool, hint: String?, warning: String, scope: String, question: String, file: String, instructions: String, snippet: String?, copy: @escaping (String) -> Bool, @ViewBuilder configuration: () -> Configuration)` takes distinct hashable client values, including the selection. The configuration view supplies status, refresh and review actions. Use [action titles that match the inspected state](family-ui.md#fourth-trial--automatic-setup-and-about). Disable these controls while busy. The picker disables itself. Refresh for the selected scope, discard late results for a different target and check the revision again on approval.
+- Generate the file description and snippet for the displayed target. Pass only the proposed non-secret entry. Never display the contents of an existing config file. For an unsafe path, pass `nil` for the snippet and explain recovery in the configuration view. The callback receives the displayed question, file or snippet only on a copy action. Return false on failure. The user can still select the text. Put this panel inside a scrollable region so expanded manual instructions and long paths remain reachable.
+- `CompanionSettingLabel(_ title: String, _ tip: String)` provides a visible name and a focusable explanation. Keep a meaningful accessible name on the actual control. `CompanionAppearanceRow(selection: Binding<Choice>, system: Choice, light: Choice, dark: Choice)` maps three distinct hashable values to System Default, Light and Dark. Apply and persist the choice in the app. Allow at least 290 points of content width for the buttons.
+- `CompanionAboutPanel(version: String, build: String, copyright: String, showLicense: (() -> Void)?, @ViewBuilder header: () -> Header, @ViewBuilder details: () -> Details)` sizes to its content at 440 points wide. Supply the product header, concise details and a callback that presents the bundled MIT text. Omit the action for a different license and provide applicable notices separately. The caller owns the window and any sheet.
+- `CompanionLicenseSheet(title: String, text: String?, unavailable: String, done: @escaping () -> Void)` shows a selectable, scrollable MIT notice in a 500 by 460 point sheet. Keep the product title and Done button outside the scroll area. Pass the bundled text unchanged. For a standard MIT License heading followed by a credit block, the sheet preserves the lines of both and joins hard wraps within each subsequent paragraph. Other headings retain their original formatting. Empty or unreadable content shows the supplied recovery message. Done and Escape call the same closure.
+
+The app loads its own file and presents the sheet. A multi-license document or one with significant line breaks in the terms needs a different viewer.
+
+~~~swift
+import SwiftUI
+import ArtificiumUI
+
+struct LicenseExample: View {
+    let notice: String?
+    @State private var showing = false
+
+    var body: some View {
+        Button("View MIT License") { showing = true }
+            .sheet(isPresented: $showing) {
+                CompanionLicenseSheet(title: "Library License", text: notice,
+                                      unavailable: "Couldn’t read the license. Reinstall Library.") {
+                    showing = false
+                }
+            }
+    }
+}
+~~~

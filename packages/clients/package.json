@@ -1,6 +1,6 @@
 {
   "name": "artificium-clients",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "description": "Reviewed local MCP client configuration",
   "type": "module",
   "license": "MIT",

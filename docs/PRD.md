@@ -1,6 +1,6 @@
 # Artificium product requirements
 
-**Status** — Requirements and accepted architecture decisions through Decision 18 (publication remains deferred), including mixed MCP support, admission and ownership. Windows and Linux targets are provisional. Detailed milestones remain proposals unless explicitly accepted. This document describes intended behavior. It makes no claim of shipped platform support.
+**Status** — Requirements and accepted architecture decisions through Decision 18, including mixed MCP support, admission and ownership. Windows and Linux targets are provisional. Detailed milestones remain proposals unless explicitly accepted. This document describes intended behavior. It makes no claim of shipped platform support.
 
 ## Purpose
 

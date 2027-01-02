@@ -19,7 +19,9 @@ export async function pack(component = 'build') {
 }
 
 const swiftInputs = ['LICENSE', 'Package.swift', 'Sources/ArtificiumDesktop/Registration.swift',
-  'Sources/ArtificiumDesktop/ServerSupervisor.swift', 'tests/ArtificiumDesktopTests/DesktopTests.swift']
+  'Sources/ArtificiumDesktop/ServerSupervisor.swift', 'Sources/ArtificiumUI/CompanionViews.swift',
+  'Sources/ArtificiumUI/CompanionPanels.swift',
+  'tests/ArtificiumDesktopTests/DesktopTests.swift', 'tests/ArtificiumUITests/CompanionViewsTests.swift']
 
 // Discover omissions independently of the reviewed list. Never automatically ship new files.
 async function swiftFiles(root, directory) {
@@ -34,7 +36,8 @@ async function swiftFiles(root, directory) {
 }
 
 export async function checkDesktopInputs(root = '.') {
-  const files = [...await swiftFiles(root, 'Sources'), ...await swiftFiles(root, 'tests/ArtificiumDesktopTests')]
+  const files = [...await swiftFiles(root, 'Sources'), ...await swiftFiles(root, 'tests/ArtificiumDesktopTests'),
+    ...await swiftFiles(root, 'tests/ArtificiumUITests')]
   assert.deepEqual(files.sort(), swiftInputs.filter(path => path.includes('/')).sort(),
     'Review new or removed Swift sources and tests before updating swiftInputs')
 }
@@ -49,7 +52,7 @@ export async function packDesktop(out) {
     }
     const { version } = JSON.parse(await readFile('packages/build/package.json'))
     await writeFile(join(dir, 'package.json'), JSON.stringify({
-      name: 'artificium-desktop', version, license: 'MIT', description: 'SwiftPM sources for ArtificiumDesktop'
+      name: 'artificium-desktop', version, license: 'MIT', description: 'SwiftPM sources for ArtificiumDesktop and optional ArtificiumUI'
     }, null, 2) + '\n')
     return await packFiles(dir, [...swiftInputs, 'package.json'].sort(), out)
   } finally { await rm(dir, { recursive: true, force: true }) }
@@ -62,7 +65,8 @@ async function packFiles(directory, inputs, out = resolve('out')) {
     assert.ok(!(await readFile(path, 'utf8')).includes('\r'), `Expected LF line endings in ${path}`)
   }
   const [info] = JSON.parse(npm(['pack', '--pack-destination', out, '--json'], directory))
-  assert.equal(info.version, '0.1.0')
+  const { version } = JSON.parse(await readFile('packages/build/package.json', 'utf8'))
+  assert.equal(info.version, version)
   assert.deepEqual(info.files.map(f => f.path).sort(), inputs)
   const file = join(out, info.filename)
   const hash = createHash('sha256').update(await readFile(file)).digest('hex')
